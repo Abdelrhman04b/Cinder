@@ -1,7 +1,71 @@
 <!-- Owner: Person 3 (Frontend) -->
 {% extends "base.html" %}
 
+{% block title %}RSA Key Generator{% endblock %}
+{% block page %}keys{% endblock %}
+
+{% block hero %}
+<section class="hero hero-compact">
+  <div class="container">
+    <div class="row align-items-end g-4">
+      <div class="col-lg-8">
+        <p class="eyebrow"><span class="sq" aria-hidden="true"></span>Asymmetric key vault</p>
+        <h1 class="hero-title">RSA Key Generator</h1>
+        <p class="hero-lead mb-0">
+          Create a 2048-bit PEM key pair. Give the public key to the sender and keep the private key.
+          You need the private key to open AES and DES secrets. This page does not save keys in your browser.
+        </p>
+      </div>
+      <div class="col-lg-4 text-lg-end">
+        <button type="button" id="generateBtn" class="btn-cinder">
+          <span class="btn-label">Generate New 2048-bit RSA Key Pair</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
 {% block content %}
-<h1>Keys</h1>
-<!-- TODO: Add the keys page content. -->
+<div id="keysError" class="note note-error mb-4" role="alert" hidden>
+  <i class="bi bi-x-octagon" aria-hidden="true"></i><div id="keysErrorText"></div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <section class="panel h-100" aria-labelledby="pubTitle">
+      <div class="panel-head">
+        <h2 id="pubTitle" class="panel-title"><span class="num">1</span>Public key <span class="optional">(share with sender)</span></h2>
+        <i class="bi bi-unlock" aria-hidden="true"></i>
+      </div>
+      <div class="panel-body">
+        <label for="publicKeyOut" class="visually-hidden">Public key PEM</label>
+        <textarea id="publicKeyOut" class="form-control mono key-out" rows="10" readonly spellcheck="false"
+                  placeholder="Your public key will appear here."></textarea>
+        <div class="d-flex flex-wrap justify-content-between gap-2 mt-3">
+          <button type="button" id="copyPubBtn" class="btn-ghost" disabled><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Key</span></button>
+          <button type="button" id="dlPubBtn" class="btn-blue" disabled><span class="btn-label">Download public_key.pem</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-lg-6">
+    <section class="panel h-100" aria-labelledby="privTitle">
+      <div class="panel-head">
+        <h2 id="privTitle" class="panel-title"><span class="num">2</span>Private key <span class="optional">(keep secret)</span></h2>
+        <span class="tag-dark">Never share</span>
+      </div>
+      <div class="panel-body">
+        <label for="privateKeyOut" class="visually-hidden">Private key PEM</label>
+        <textarea id="privateKeyOut" class="form-control mono key-out" rows="10" readonly spellcheck="false"
+                  placeholder="Your private key will appear here."></textarea>
+        <div class="d-flex flex-wrap justify-content-between gap-2 mt-3">
+          <button type="button" id="copyPrivBtn" class="btn-ghost" disabled><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Key</span></button>
+          <button type="button" id="dlPrivBtn" class="btn-blue" disabled><span class="btn-label">Download private_key.pem</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
 {% endblock %}
