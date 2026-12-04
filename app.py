@@ -1,12 +1,8 @@
 # Owner: Person 2 (Backend)
 
-import base64
 from datetime import datetime, timedelta
-import hashlib
 import io
 import os
-import secrets
-import time
 import uuid
 
 from flask import Flask, render_template, request, send_file
@@ -26,162 +22,13 @@ database.init_db()
 
 
 # ---------------------------------------------------------------------------
-# Temporary Crypto Stubs (used automatically until crypto_engine is merged)
-# Matches Member 1's exact function signatures in crypto_engine.py.
+# Crypto Engine (Person 1) - real implementations, stubs removed after merge
 # ---------------------------------------------------------------------------
-def _extract_stub_key_tag(pem: str, expected_header: str) -> str:
-    if not pem or not isinstance(pem, str):
-        raise ValueError("Invalid key format")
-    stripped = pem.strip()
-    if stripped.startswith(expected_header):
-        lines = [line.strip() for line in stripped.splitlines() if line.strip()]
-        if len(lines) >= 3:
-            return hashlib.sha256(lines[1].encode("utf-8")).hexdigest()[:16]
-    if "BEGIN" not in stripped:
-        raise ValueError("Invalid PEM key")
-    return hashlib.sha256(stripped.encode("utf-8")).hexdigest()[:16]
-
-
-def _stub_generate_rsa_keys() -> dict:
-    token = secrets.token_hex(16)
-    public_key = f"-----BEGIN PUBLIC KEY-----\n{token}\n-----END PUBLIC KEY-----"
-    private_key = f"-----BEGIN PRIVATE KEY-----\n{token}\n-----END PRIVATE KEY-----"
-    return {"public_key": public_key, "private_key": private_key}
-
-
-def _stub_hybrid_encrypt(data: bytes, public_key_pem: str, algo: str = "AES") -> dict:
-    start = time.perf_counter()
-    algo_upper = algo.upper()
-    if algo_upper not in ("AES", "DES"):
-        raise ValueError(f"Unsupported algorithm: {algo}")
-    key_tag = _extract_stub_key_tag(public_key_pem, "-----BEGIN PUBLIC KEY-----")
-    key_len = 16 if algo_upper == "AES" else 8
-    iv_len = 16 if algo_upper == "AES" else 8
-    sym_key = secrets.token_bytes(key_len)
-    iv_bytes = secrets.token_bytes(iv_len)
-
-    keystream = (sym_key * ((len(data) // len(sym_key)) + 1))[: len(data)]
-    ciphertext = bytes(b ^ k for b, k in zip(data, keystream))
-    block_size = 16 if algo_upper == "AES" else 8
-    pad_len = block_size - (len(ciphertext) % block_size)
-    padded_ciphertext = ciphertext + bytes([pad_len] * pad_len)
-
-    enc_key_payload = f"{algo_upper}:{key_tag}:{base64.b64encode(sym_key).decode('ascii')}"
-    encrypted_key = base64.b64encode(enc_key_payload.encode("ascii")).decode("ascii")
-    iv_b64 = base64.b64encode(iv_bytes).decode("ascii")
-    elapsed_ms = round((time.perf_counter() - start) * 1000, 4)
-    return {
-        "ciphertext": padded_ciphertext,
-        "encrypted_key": encrypted_key,
-        "iv": iv_b64,
-        "time_ms": elapsed_ms,
-        "size_bytes": len(padded_ciphertext),
-    }
-
-
-def _stub_hybrid_decrypt(
-    ciphertext: bytes,
-    encrypted_key: str,
-    iv: str,
-    private_key_pem: str,
-    algo: str = "AES",
-) -> bytes:
-    if not ciphertext or not encrypted_key or not iv:
-        raise ValueError("Missing decryption parameters")
-    priv_tag = _extract_stub_key_tag(private_key_pem, "-----BEGIN PRIVATE KEY-----")
-    try:
-        decoded = base64.b64decode(encrypted_key.encode("ascii")).decode("ascii")
-        stored_algo, pub_tag, sym_key_b64 = decoded.split(":", 2)
-        sym_key = base64.b64decode(sym_key_b64.encode("ascii"))
-        base64.b64decode(iv.encode("ascii"))
-    except Exception as exc:
-        raise ValueError("Corrupted encrypted key or IV") from exc
-
-    if stored_algo != algo.upper() or priv_tag != pub_tag:
-        raise ValueError("Invalid private key")
-
-    pad_len = ciphertext[-1]
-    block_size = 16 if algo.upper() == "AES" else 8
-    if pad_len < 1 or pad_len > block_size or ciphertext[-pad_len:] != bytes([pad_len] * pad_len):
-        raise ValueError("Invalid ciphertext padding")
-    raw_cipher = ciphertext[:-pad_len]
-    keystream = (sym_key * ((len(raw_cipher) // len(sym_key)) + 1))[: len(raw_cipher)]
-    return bytes(b ^ k for b, k in zip(raw_cipher, keystream))
-
-
-def _stub_vernam_encrypt(text: str) -> dict:
-    start = time.perf_counter()
-    data = text.encode("utf-8")
-    key_bytes = secrets.token_bytes(len(data))
-    cipher_bytes = bytes(b ^ k for b, k in zip(data, key_bytes))
-    elapsed_ms = round((time.perf_counter() - start) * 1000, 4)
-    return {
-        "ciphertext": cipher_bytes.hex(),
-        "key": key_bytes.hex(),
-        "time_ms": elapsed_ms,
-    }
-
-
-def _stub_vernam_decrypt(ciphertext: str, key: str) -> str:
-    if not isinstance(ciphertext, str) or not isinstance(key, str):
-        raise ValueError("Invalid Vernam inputs")
-    try:
-        cipher_bytes = bytes.fromhex(ciphertext)
-        key_bytes = bytes.fromhex(key)
-    except ValueError as exc:
-        raise ValueError("Invalid Vernam hex encoding") from exc
-    if len(cipher_bytes) != len(key_bytes):
-        raise ValueError("Vernam key length mismatch")
-    plain_bytes = bytes(c ^ k for c, k in zip(cipher_bytes, key_bytes))
-    try:
-        return plain_bytes.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Decryption produced invalid UTF-8 text") from exc
-
-
-def _generate_rsa_keys() -> dict:
-    try:
-        return crypto_engine.generate_rsa_keys()
-    except NotImplementedError:
-        return _stub_generate_rsa_keys()
-
-
-def _hybrid_encrypt(data: bytes, public_key_pem: str, algo: str = "AES") -> dict:
-    try:
-        return crypto_engine.hybrid_encrypt(data, public_key_pem, algo=algo)
-    except NotImplementedError:
-        return _stub_hybrid_encrypt(data, public_key_pem, algo=algo)
-
-
-def _hybrid_decrypt(
-    ciphertext: bytes,
-    encrypted_key: str,
-    iv: str,
-    private_key_pem: str,
-    algo: str = "AES",
-) -> bytes:
-    try:
-        return crypto_engine.hybrid_decrypt(
-            ciphertext, encrypted_key, iv, private_key_pem, algo=algo
-        )
-    except NotImplementedError:
-        return _stub_hybrid_decrypt(
-            ciphertext, encrypted_key, iv, private_key_pem, algo=algo
-        )
-
-
-def _vernam_encrypt(text: str) -> dict:
-    try:
-        return crypto_engine.vernam_encrypt(text)
-    except NotImplementedError:
-        return _stub_vernam_encrypt(text)
-
-
-def _vernam_decrypt(ciphertext: str, key: str) -> str:
-    try:
-        return crypto_engine.vernam_decrypt(ciphertext, key)
-    except NotImplementedError:
-        return _stub_vernam_decrypt(ciphertext, key)
+_generate_rsa_keys = crypto_engine.generate_rsa_keys
+_hybrid_encrypt = crypto_engine.hybrid_encrypt
+_hybrid_decrypt = crypto_engine.hybrid_decrypt
+_vernam_encrypt = crypto_engine.vernam_encrypt
+_vernam_decrypt = crypto_engine.vernam_decrypt
 
 
 # ---------------------------------------------------------------------------
@@ -412,6 +259,7 @@ def unlock_drop(drop_id: str):
     download_name = drop["filename"] or "download.bin"
     return send_file(
         io.BytesIO(decrypted_bytes),
+        mimetype="application/octet-stream",
         as_attachment=True,
         download_name=download_name,
     )
