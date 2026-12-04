@@ -8,3 +8,4 @@ uploads/*
 !uploads/.gitkeep
 person_2_plan_backend_database_hashing.md
 person_1_plan_cryptography_engine.md
+person_3_plan_frontend_user_experience.md
