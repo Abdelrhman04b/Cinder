@@ -19,7 +19,7 @@ def _utc_now_iso() -> str:
 
 
 def init_db():
-    """Initialize the database; the drops table columns are id, algo, content_type, filename, file_path, encrypted_key, iv, password_hash, expires_at, created_at."""
+    """Initialize the database; the drops table columns are id, algo, content_type, filename, file_path, encrypted_key, iv, password_hash, expires_at, created_at, max_reads, remaining_reads."""
     with closing(_get_connection()) as conn:
         conn.execute(
             """
@@ -33,16 +33,32 @@ def init_db():
                 iv TEXT,
                 password_hash TEXT,
                 expires_at TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                max_reads INTEGER NOT NULL DEFAULT 1,
+                remaining_reads INTEGER NOT NULL DEFAULT 1
             )
             """
         )
+        # Lightweight migration for existing databases created before max_reads/remaining_reads
+        existing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(drops)").fetchall()
+        }
+        if "max_reads" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE drops ADD COLUMN max_reads INTEGER NOT NULL DEFAULT 1"
+            )
+        if "remaining_reads" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE drops ADD COLUMN remaining_reads INTEGER NOT NULL DEFAULT 1"
+            )
         conn.commit()
 
 
 def save_drop(drop_data: dict):
     """Insert a new encrypted drop metadata row into the drops table."""
     created_at = drop_data.get("created_at") or _utc_now_iso()
+    max_reads = int(drop_data.get("max_reads", 1))
+    remaining_reads = int(drop_data.get("remaining_reads", max_reads))
     with closing(_get_connection()) as conn:
         conn.execute(
             """
@@ -56,8 +72,10 @@ def save_drop(drop_data: dict):
                 iv,
                 password_hash,
                 expires_at,
-                created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created_at,
+                max_reads,
+                remaining_reads
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 drop_data["id"],
@@ -70,6 +88,8 @@ def save_drop(drop_data: dict):
                 drop_data.get("password_hash"),
                 drop_data["expires_at"],
                 created_at,
+                max_reads,
+                remaining_reads,
             ),
         )
         conn.commit()
@@ -99,6 +119,36 @@ def delete_drop(drop_id: str):
     with closing(_get_connection()) as conn:
         conn.execute("DELETE FROM drops WHERE id = ?", (drop_id,))
         conn.commit()
+
+
+def consume_read(drop_id: str) -> int:
+    """Decrement remaining_reads by 1; if 0 or fewer remain, permanently delete the drop.
+
+    Returns the number of reads remaining after this open (0 means destroyed).
+    """
+    with closing(_get_connection()) as conn:
+        conn.execute(
+            """
+            UPDATE drops
+            SET remaining_reads = remaining_reads - 1
+            WHERE id = ? AND remaining_reads > 0
+            """,
+            (drop_id,),
+        )
+        conn.commit()
+        cursor = conn.execute(
+            "SELECT remaining_reads FROM drops WHERE id = ?", (drop_id,)
+        )
+        row = cursor.fetchone()
+
+    if row is None:
+        return 0
+
+    remaining = int(row["remaining_reads"])
+    if remaining <= 0:
+        delete_drop(drop_id)
+        return 0
+    return remaining
 
 
 def cleanup_expired():

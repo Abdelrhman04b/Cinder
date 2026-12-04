@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+
+{% block title %}Algorithm Visualizer{% endblock %}
+{% block page %}visualizer{% endblock %}
+
+{% block hero %}
+<section class="hero hero-compact">
+  <div class="container">
+    <div class="row align-items-end g-4">
+      <div class="col-lg-8">
+        <p class="eyebrow"><span class="sq" aria-hidden="true"></span>Interactive cryptography lab</p>
+        <h1 class="hero-title">Visual <span class="hl">Algorithm</span> Explorer</h1>
+        <p class="hero-lead mb-0">
+          Enter any message, pick <strong>DES</strong>, <strong>RSA</strong>, or <strong>Hashing</strong>, and watch
+          every real mathematical transformation unfold step by step from plaintext to ciphertext and back.
+        </p>
+      </div>
+      <div class="col-lg-4">
+        <ul class="chip-strip mt-0">
+          <li>DES · 16 Feistel Rounds</li>
+          <li>RSA · mᵉ mod n</li>
+          <li>SHA-256 · 64 Rounds</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block content %}
+<!-- Top Control Panel: Message Input + Algorithm Selector + Create Steps -->
+<section class="panel mb-4" aria-labelledby="vizFormTitle">
+  <div class="panel-head">
+    <h2 id="vizFormTitle" class="panel-title">
+      <span class="num">1</span>Configure Demonstration
+    </h2>
+    <span class="tag-dark">Live real-time math</span>
+  </div>
+
+  <form id="vizForm" class="panel-body" novalidate>
+    <div id="vizError" class="note note-error mb-4" role="alert" hidden>
+      <i class="bi bi-x-octagon" aria-hidden="true"></i>
+      <div id="vizErrorText"></div>
+    </div>
+
+    <div class="row g-4 align-items-end">
+      <div class="col-lg-6">
+        <label for="vizMessage" class="field-label">Message (Plaintext)</label>
+        <textarea id="vizMessage" class="form-control" rows="2" maxlength="4096"
+                  placeholder="Type a message to trace, e.g. Hello Cinder!" required>Hello Cinder!</textarea>
+      </div>
+
+      <div class="col-lg-6">
+        <span class="field-label" id="algoGroupLabel">Select Algorithm</span>
+        <div class="viz-algo-picker" role="radiogroup" aria-labelledby="algoGroupLabel">
+          <button type="button" class="viz-algo-btn is-active" data-algo="DES" role="radio" aria-checked="true">
+            <span class="viz-algo-code">DES</span>
+            <span class="viz-algo-sub">Symmetric · 16 Rounds</span>
+          </button>
+          <button type="button" class="viz-algo-btn" data-algo="RSA" role="radio" aria-checked="false">
+            <span class="viz-algo-code">RSA</span>
+            <span class="viz-algo-sub">Asymmetric · Public/Private</span>
+          </button>
+          <button type="button" class="viz-algo-btn" data-algo="HASHING" role="radio" aria-checked="false">
+            <span class="viz-algo-code">HASHING</span>
+            <span class="viz-algo-sub">SHA-256 &amp; bcrypt · One-Way</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-4 pt-3 viz-form-foot">
+      <div class="small-meta">
+        <i class="bi bi-cpu" aria-hidden="true"></i>
+        Generates a fresh key/trace on the server and verifies every step mathematically.
+      </div>
+      <button type="submit" id="createStepsBtn" class="btn-cinder">
+        <i class="bi bi-play-fill" aria-hidden="true"></i>
+        <span class="btn-label">Create Steps</span>
+      </button>
+    </div>
+  </form>
+</section>
+
+<!-- Empty State before first run -->
+<section id="vizEmpty" class="panel">
+  <div class="panel-body text-center py-5">
+    <div class="viz-empty-icon mb-3" aria-hidden="true"><i class="bi bi-diagram-3"></i></div>
+    <h2 class="h4 mb-2">Ready to trace your message</h2>
+    <p class="small-meta mx-auto mb-0" style="max-width: 52ch;">
+      Write a message above, choose <strong>DES</strong>, <strong>RSA</strong>, or <strong>Hashing</strong>,
+      and click <strong>Create Steps</strong> to inspect both Encryption and Decryption visually.
+    </p>
+  </div>
+</section>
+
+<!-- Visualization Workspace (hidden until Create Steps completes) -->
+<div id="vizWorkspace" hidden>
+  <!-- Summary Banner -->
+  <section class="panel mb-4 result-card" aria-label="Algorithm summary">
+    <div class="panel-head">
+      <h2 id="vizAlgoHeading" class="panel-title">
+        <span class="num">2</span><span id="vizAlgoTitleText">Algorithm Trace</span>
+      </h2>
+      <span id="vizAlgoBadge" class="tag-dark">DES</span>
+    </div>
+    <div class="panel-body">
+      <dl id="vizSummaryStats" class="stat-row mt-0"></dl>
+    </div>
+  </section>
+
+  <!-- Main Interactive Step Panel -->
+  <section class="panel" aria-label="Step-by-step demonstration">
+    <!-- Mode Switcher: Encryption vs Decryption -->
+    <div class="seg" role="tablist" aria-label="Operation mode">
+      <button type="button" id="modeEncryptBtn" class="seg-btn is-active" role="tab" aria-selected="true" data-mode="encrypt">
+        <i class="bi bi-lock-fill" aria-hidden="true"></i>
+        <span id="modeEncryptLabel">Encryption (Plaintext → Ciphertext)</span>
+      </button>
+      <button type="button" id="modeDecryptBtn" class="seg-btn" role="tab" aria-selected="false" data-mode="decrypt">
+        <i class="bi bi-unlock-fill" aria-hidden="true"></i>
+        <span id="modeDecryptLabel">Decryption (Ciphertext → Plaintext)</span>
+      </button>
+    </div>
+
+    <div class="panel-body">
+      <!-- Playback Controls + View Mode -->
+      <div class="viz-toolbar mb-4">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <button type="button" id="prevStepBtn" class="btn-ghost btn-sm-x">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> Previous
+          </button>
+          <button type="button" id="nextStepBtn" class="btn-cinder btn-sm-x">
+            Next <i class="bi bi-arrow-right" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="autoPlayBtn" class="btn-blue btn-sm-x">
+            <i class="bi bi-play-circle" aria-hidden="true"></i> <span class="btn-label">Auto-Play</span>
+          </button>
+          <button type="button" id="resetStepsBtn" class="btn-ghost btn-sm-x" title="Restart from step 1">
+            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Reset
+          </button>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span id="stepCounterPill" class="status-pill mono">Step 1 / 5</span>
+          <button type="button" id="toggleAllBtn" class="btn-ghost btn-sm-x">
+            <i class="bi bi-list-ol" aria-hidden="true"></i> <span class="btn-label">Show All Steps</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Visual Clickable Step Pipeline -->
+      <div id="vizPipeline" class="viz-pipeline mb-4" role="navigation" aria-label="Steps timeline"></div>
+
+      <!-- Split Screen: Left = Steps & What We Do | Right = Live Graphs -->
+      <div class="viz-split">
+        <div class="viz-split-col">
+          <div class="viz-col-head">
+            <span class="num">A</span>
+            <span>Steps &amp; What We Do</span>
+          </div>
+          <div id="vizStage" class="viz-stage"></div>
+        </div>
+
+        <aside class="viz-split-col viz-split-sticky" aria-label="Visual algorithm graphs">
+          <div class="viz-col-head">
+            <span class="num">B</span>
+            <span>Live Algorithm &amp; Plaintext/Key Graphs</span>
+          </div>
+
+          <div class="viz-graph-card mb-3">
+            <div class="viz-graph-head">
+              <h3 id="vizFlowGraphTitle" class="viz-graph-title">Algorithm Flow Graph</h3>
+              <span class="small-meta mono">Click a node to jump</span>
+            </div>
+            <div id="vizFlowGraph" class="viz-graph-body"></div>
+          </div>
+
+          <div class="viz-graph-card">
+            <div class="viz-graph-head">
+              <h3 id="vizTransformGraphTitle" class="viz-graph-title">Plaintext &amp; Key Transformation</h3>
+              <span id="vizTransformGraphMeta" class="tag-dark">Live</span>
+            </div>
+            <div id="vizTransformGraph" class="viz-graph-body"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='visualizer.js') }}"></script>
+{% endblock %}

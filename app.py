@@ -10,6 +10,7 @@ from werkzeug.utils import secure_filename
 
 import auth_hash
 import crypto_engine
+import crypto_visualizer
 import database
 
 UPLOADS_DIR = "uploads"
@@ -73,6 +74,11 @@ def keys():
     return render_template("keys.html")
 
 
+@app.get("/visualizer")
+def visualizer():
+    return render_template("visualizer.html")
+
+
 @app.get("/drop/<drop_id>")
 def receive_drop(drop_id: str):
     return render_template("receive.html", drop_id=drop_id)
@@ -93,13 +99,31 @@ def create_drop():
     if algo not in ("AES", "DES", "VERNAM"):
         return {"error": "Invalid 'algo'; must be 'AES', 'DES', or 'VERNAM'"}, 400
 
-    expire_raw = request.form.get("expire_minutes", "60")
+    has_parts = "expire_days" in request.form or "expire_hours" in request.form
     try:
-        expire_minutes = int(expire_raw)
-        if expire_minutes <= 0:
+        if has_parts:
+            expire_days = int(request.form.get("expire_days", "0") or "0")
+            expire_hours = int(request.form.get("expire_hours", "0") or "0")
+            expire_mins = int(request.form.get("expire_minutes", "0") or "0")
+            if expire_days < 0 or expire_hours < 0 or expire_mins < 0:
+                raise ValueError
+            expire_minutes = expire_days * 1440 + expire_hours * 60 + expire_mins
+        else:
+            expire_minutes = int(request.form.get("expire_minutes", "60"))
+        if expire_minutes <= 0 or expire_minutes > 365 * 1440:
             raise ValueError
     except (ValueError, TypeError):
-        return {"error": "'expire_minutes' must be a positive integer"}, 400
+        return {
+            "error": "Expiration time must be between 1 minute and 365 days"
+        }, 400
+
+    max_reads_raw = request.form.get("max_reads", "1")
+    try:
+        max_reads = int(max_reads_raw)
+        if max_reads < 1 or max_reads > 1000:
+            raise ValueError
+    except (ValueError, TypeError):
+        return {"error": "'max_reads' must be an integer between 1 and 1000"}, 400
 
     try:
         content_type, payload_bytes, text_value, filename = _extract_payload_from_request()
@@ -165,14 +189,18 @@ def create_drop():
             "password_hash": password_hash,
             "expires_at": expires_at,
             "created_at": created_at,
+            "max_reads": max_reads,
+            "remaining_reads": max_reads,
         }
     )
 
     response = {
         "drop_id": drop_id,
-        "link": f"/drop/{drop_id}",
+        "link": f"{request.host_url.rstrip('/')}/drop/{drop_id}",
         "time_ms": time_ms,
         "size_bytes": size_bytes,
+        "max_reads": max_reads,
+        "expires_at": expires_at,
     }
     if algo == "VERNAM":
         response["vernam_key"] = vernam_key
@@ -194,6 +222,8 @@ def drop_info(drop_id: str):
         "filename": drop["filename"],
         "has_password": bool(drop["password_hash"]),
         "expires_at": drop["expires_at"],
+        "max_reads": int(drop.get("max_reads", 1)),
+        "remaining_reads": int(drop.get("remaining_reads", 1)),
     }, 200
 
 
@@ -249,20 +279,28 @@ def unlock_drop(drop_id: str):
     except (ValueError, TypeError):
         return {"error": "Invalid password or decryption key"}, 401
 
-    # Step 3: Burn-After-Reading destruction (delete file + SQLite row)
-    database.delete_drop(drop_id)
+    # Step 3: Decrement remaining reads; burn (delete file + SQLite row) when 0 remain
+    remaining_reads = database.consume_read(drop_id)
+    burned = remaining_reads <= 0
 
     # Step 4: Deliver decrypted payload
     if content_type == "text":
-        return {"text": decrypted_text}, 200
+        return {
+            "text": decrypted_text,
+            "remaining_reads": remaining_reads,
+            "burned": burned,
+        }, 200
 
     download_name = drop["filename"] or "download.bin"
-    return send_file(
+    resp = send_file(
         io.BytesIO(decrypted_bytes),
         mimetype="application/octet-stream",
         as_attachment=True,
         download_name=download_name,
     )
+    resp.headers["X-Remaining-Reads"] = str(remaining_reads)
+    resp.headers["X-Burned"] = "true" if burned else "false"
+    return resp
 
 
 @app.post("/api/benchmark")
@@ -292,6 +330,18 @@ def benchmark():
             "size_bytes": des_result.get("size_bytes", len(des_result["ciphertext"])),
         },
     }, 200
+
+
+@app.post("/api/visualize")
+def visualize_algorithm():
+    body = request.get_json(silent=True) or {}
+    message = body.get("message")
+    algo = body.get("algo", "DES")
+    try:
+        result = crypto_visualizer.build_visualization(message, algo)
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+    return result, 200
 
 
 if __name__ == "__main__":

@@ -25,10 +25,13 @@
         <dl class="meta-list">
           <div id="filenameRow" hidden><dt>File</dt><dd id="filenameText" class="mono"></dd></div>
           <div><dt>Expires</dt><dd id="expiresText">-</dd></div>
+          <div><dt>Opens left</dt><dd id="readsStatus">-</dd></div>
           <div><dt>Password</dt><dd id="passwordStatus">-</dd></div>
         </dl>
       </div>
       <div id="countdown" class="countdown" role="timer" aria-label="Time until this secret expires">
+        <div id="cdDayBox" class="cd-box" hidden><span id="cdDay">--</span><small>DAY</small></div>
+        <div id="cdHrBox" class="cd-box" hidden><span id="cdHr">--</span><small>HR</small></div>
         <div class="cd-box"><span id="cdMin">--</span><small>MIN</small></div>
         <div class="cd-box"><span id="cdSec">--</span><small>SEC</small></div>
       </div>
@@ -77,7 +80,7 @@
 
       <div class="note note-warn mb-3" role="note">
         <i class="bi bi-fire" aria-hidden="true"></i>
-        <span>Opening this secret successfully will permanently destroy the server copy.</span>
+        <span id="burnWarningText">Opening this secret successfully will permanently destroy the server copy.</span>
       </div>
 
       <button type="submit" id="unlockBtn" class="btn-cinder btn-block"><span class="btn-label">Unlock &amp; Burn Secret</span></button>

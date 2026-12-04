@@ -75,23 +75,41 @@
       <p id="fileInfo" class="file-info mono" aria-live="polite">No file selected.</p>
     </div>
 
-    <!-- B. Algorithm + expiry -->
+    <!-- B. Algorithm -->
+    <div class="field">
+      <label for="algo" class="field-label">Encryption algorithm</label>
+      <select id="algo" class="form-select">
+        <option value="AES" selected>AES-256 + RSA (Recommended)</option>
+        <option value="DES">DES + RSA (Legacy Comparison)</option>
+        <option value="VERNAM">Vernam / One-Time Pad (Short Text Only)</option>
+      </select>
+    </div>
+
+    <!-- B2. Expiration time + Max opens -->
     <div class="row g-3 field">
-      <div class="col-md-7">
-        <label for="algo" class="field-label">Encryption algorithm</label>
-        <select id="algo" class="form-select">
-          <option value="AES" selected>AES-256 + RSA (Recommended)</option>
-          <option value="DES">DES + RSA (Legacy Comparison)</option>
-          <option value="VERNAM">Vernam / One-Time Pad (Short Text Only)</option>
-        </select>
+      <div class="col-md-8">
+        <span class="field-label" id="expireGroupLabel">Expiration time</span>
+        <div class="expire-grid" role="group" aria-labelledby="expireGroupLabel">
+          <div class="expire-unit">
+            <input id="expireDays" type="number" class="form-control mono" min="0" max="365" value="0" inputmode="numeric">
+            <label for="expireDays" class="expire-unit-label">Days</label>
+          </div>
+          <div class="expire-unit">
+            <input id="expireHours" type="number" class="form-control mono" min="0" max="8760" value="0" inputmode="numeric">
+            <label for="expireHours" class="expire-unit-label">Hours</label>
+          </div>
+          <div class="expire-unit">
+            <input id="expireMinutes" type="number" class="form-control mono" min="0" max="525600" value="5" inputmode="numeric">
+            <label for="expireMinutes" class="expire-unit-label">Minutes</label>
+          </div>
+        </div>
       </div>
-      <div class="col-md-5">
-        <label for="expire" class="field-label">Expiration time</label>
-        <select id="expire" class="form-select">
-          <option value="5" selected>5 minutes</option>
-          <option value="30">30 minutes</option>
-          <option value="60">1 hour</option>
-        </select>
+      <div class="col-md-4">
+        <label for="maxReads" class="field-label">Max opens</label>
+        <div class="expire-unit">
+          <input id="maxReads" type="number" class="form-control mono" min="1" max="1000" value="1" inputmode="numeric">
+          <span class="expire-unit-label" aria-hidden="true">Times</span>
+        </div>
       </div>
     </div>
 
