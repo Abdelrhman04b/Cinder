@@ -769,6 +769,439 @@
       </article>`).join('');
 
     bindInspectors(stage, steps);
+    renderFlowGraph();
+    renderTransformGraph();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Right Half — Graph 1: Live Algorithm Flow Graph (Interactive SVG)
+   * ------------------------------------------------------------------ */
+  function svgNodeBox(x, y, w, h, stepIdx, activeIdx, showAll, title, sub, tag, specialFill) {
+    const isActive = showAll || stepIdx === activeIdx;
+    const isDone = !showAll && stepIdx < activeIdx;
+    const fill = specialFill
+      ? specialFill
+      : (isActive ? '#ffd500' : (isDone ? '#dcfce7' : '#ffffff'));
+    const shadowFill = isActive ? '#0a0a0a' : '#27272a';
+    const cls = `svg-node ${isActive ? 'is-active' : ''}`;
+    const shortSub = sub && sub.length > 28 ? sub.slice(0, 27) + '…' : (sub || '');
+    return `
+      <g class="${cls}" data-jump-step="${stepIdx}" role="button" tabindex="0">
+        <rect x="${x + 4}" y="${y + 4}" width="${w}" height="${h}" fill="${shadowFill}" />
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="#0a0a0a" stroke-width="${isActive ? 3 : 2}" />
+        ${tag ? `
+          <rect x="${x + 6}" y="${y + 6}" width="32" height="16" fill="#0a0a0a" />
+          <text x="${x + 22}" y="${y + 17}" fill="#ffd500" font-size="9.5" font-weight="700" text-anchor="middle" class="svg-mono">${esc(tag)}</text>
+        ` : ''}
+        <text x="${x + (tag ? 44 : 10)}" y="${y + 18}" fill="#0a0a0a" font-size="11.5" font-weight="700">${esc(title)}</text>
+        ${shortSub ? `<text x="${x + 10}" y="${y + h - 10}" fill="#3f3f46" font-size="9.5" class="svg-mono">${esc(shortSub)}</text>` : ''}
+      </g>`;
+  }
+
+  function svgDefs() {
+    return `
+      <defs>
+        <marker id="vizArrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0a0a0a" />
+        </marker>
+        <marker id="vizArrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+        </marker>
+        <marker id="vizArrowRed" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+        </marker>
+      </defs>`;
+  }
+
+  function renderFlowGraph() {
+    const host = $('vizFlowGraph');
+    const titleEl = $('vizFlowGraphTitle');
+    if (!host || !state.data) return;
+
+    const algo = state.data.algo;
+    const mode = state.mode;
+    const g = state.data.graph_data || {};
+    const s = state.data.summary || {};
+    const active = state.stepIndex;
+    const all = state.showAll;
+    let svg = '';
+
+    if (algo === 'DES' && mode === 'encrypt') {
+      titleEl.textContent = 'DES Encryption Flow Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 330" aria-label="DES encryption flow graph">
+          ${svgDefs()}
+          <!-- Track headers -->
+          <text x="14" y="16" fill="#52525b" font-size="10" font-weight="700">PLAINTEXT TRACK</text>
+          <text x="306" y="16" fill="#2563eb" font-size="10" font-weight="700">KEY SCHEDULE TRACK</text>
+
+          <!-- Arrows -->
+          <line x1="145" y1="74" x2="145" y2="96" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="145" y1="148" x2="145" y2="170" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="145" y1="226" x2="145" y2="252" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <!-- Key feeds Feistel rounds -->
+          <path d="M 415 148 L 415 198 L 282 198" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#vizArrowBlue)" />
+          <text x="348" y="191" fill="#2563eb" font-size="9.5" font-weight="700" text-anchor="middle" class="svg-mono">K1 … K16 (48-bit)</text>
+
+          ${svgNodeBox(14, 24, 262, 50, 0, active, all, 'Plaintext → 64b Blocks', 'B1: ' + (g.plain_block1_hex || ''), '01')}
+          ${svgNodeBox(14, 100, 262, 48, 2, active, all, 'CBC (⊕ IV) & IP Split', 'L0:' + (g.l0_enc || '') + ' R0:' + (g.r0_enc || ''), '03')}
+          ${svgNodeBox(14, 174, 262, 52, 3, active, all, '16 Feistel Rounds (K1→K16)', 'E(R) ⊕ Ki → S-Box → P-Box', '04')}
+          ${svgNodeBox(14, 256, 262, 52, 4, active, all, 'Swap, IP⁻¹ → Ciphertext', 'C1: ' + (g.cipher_block1_hex || ''), '05')}
+
+          ${svgNodeBox(306, 62, 220, 86, 1, active, all, '64b Key → PC-1 → PC-2', 'Key: ' + (g.key_hex || ''), '02')}
+          <text x="316" y="114" fill="#3f3f46" font-size="9" class="svg-mono">56b PC1: ${(g.pc1_hex || '').slice(0, 14)}</text>
+          <text x="316" y="128" fill="#3f3f46" font-size="9" class="svg-mono">K1: ${g.k1_hex || ''} … K16: ${g.k16_hex || ''}</text>
+        </svg>`;
+    } else if (algo === 'DES' && mode === 'decrypt') {
+      titleEl.textContent = 'DES Decryption Flow Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 350" aria-label="DES decryption flow graph">
+          ${svgDefs()}
+          <text x="14" y="16" fill="#52525b" font-size="10" font-weight="700">CIPHERTEXT → PLAINTEXT TRACK</text>
+          <text x="316" y="16" fill="#2563eb" font-size="10" font-weight="700">REVERSED SUBKEYS</text>
+
+          <line x1="145" y1="70" x2="145" y2="88" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="145" y1="138" x2="145" y2="156" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="145" y1="208" x2="145" y2="226" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="145" y1="276" x2="145" y2="294" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <path d="M 415 112 L 415 184 L 282 184" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#vizArrowBlue)" />
+          <text x="352" y="177" fill="#2563eb" font-size="9.5" font-weight="700" text-anchor="middle" class="svg-mono">K16 → K1 (Reversed)</text>
+
+          ${svgNodeBox(14, 24, 262, 46, 0, active, all, 'Load Ciphertext & IV', 'C1: ' + (g.cipher_block1_hex || ''), '01')}
+          ${svgNodeBox(14, 92, 262, 46, 1, active, all, 'Initial Permutation (IP)', 'L0:' + (g.l0_dec || '') + ' R0:' + (g.r0_dec || ''), '02')}
+          ${svgNodeBox(14, 160, 262, 48, 2, active, all, '16 Reverse Feistel Rounds', 'Undo rounds using K16…K1', '03')}
+          ${svgNodeBox(14, 230, 262, 46, 3, active, all, 'Swap, IP⁻¹ & CBC ⊕ IV', 'IV: ' + (g.iv_hex || ''), '04')}
+          ${svgNodeBox(14, 298, 262, 44, 4, active, all, 'Unpad → Recovered Text', '"' + (s.recovered_text || '') + '"', '05')}
+
+          <rect x="316" y="42" width="206" height="70" fill="#faf7f0" stroke="#0a0a0a" stroke-width="2" />
+          <text x="326" y="61" fill="#0a0a0a" font-size="11" font-weight="700">Same 64-Bit Key</text>
+          <text x="326" y="79" fill="#3f3f46" font-size="9.5" class="svg-mono">Key: ${g.key_hex || ''}</text>
+          <text x="326" y="96" fill="#2563eb" font-size="9.5" class="svg-mono">Order: K16 → K15 → … → K1</text>
+        </svg>`;
+    } else if (algo === 'RSA' && mode === 'encrypt') {
+      titleEl.textContent = 'RSA Encryption Flow Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 315" aria-label="RSA encryption flow graph">
+          ${svgDefs()}
+          <text x="14" y="16" fill="#2563eb" font-size="10" font-weight="700">ASYMMETRIC KEY GENERATION</text>
+          <text x="294" y="16" fill="#52525b" font-size="10" font-weight="700">PLAINTEXT TRACK</text>
+
+          <line x1="135" y1="74" x2="135" y2="96" stroke="#2563eb" stroke-width="2" marker-end="url(#vizArrowBlue)" />
+          <path d="M 135 152 L 135 198 L 160 198" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#vizArrowBlue)" />
+          <path d="M 408 134 L 408 198 L 386 198" fill="none" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="270" y1="226" x2="270" y2="248" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+          ${svgNodeBox(14, 24, 242, 50, 0, active, all, 'Primes p, q → n, φ(n)', 'n = ' + Number(g.n || 0).toLocaleString(), '01')}
+          ${svgNodeBox(14, 100, 242, 52, 1, active, all, 'Public (e,n) & Private (d,n)', 'e=' + g.e + ' · d=' + g.d, '02')}
+          ${svgNodeBox(294, 80, 230, 54, 2, active, all, 'Plaintext → Integers m', (g.total_count || 0) + ' byte(s) m ∈ [0..255]', '03')}
+          ${svgNodeBox(164, 174, 218, 52, 3, active, all, 'Encrypt: c = mᵉ mod n', 'Uses Public Key (e, n)', '04')}
+          ${svgNodeBox(140, 252, 266, 50, 4, active, all, 'Packed RSA Ciphertext', (s.ciphertext_hex || '').slice(0, 24) + '…', '05')}
+        </svg>`;
+    } else if (algo === 'RSA' && mode === 'decrypt') {
+      titleEl.textContent = 'RSA Decryption Flow Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 270" aria-label="RSA decryption flow graph">
+          ${svgDefs()}
+          <line x1="270" y1="80" x2="270" y2="108" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="270" y1="166" x2="270" y2="194" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+          ${svgNodeBox(40, 24, 460, 56, 0, active, all, 'Ciphertext Integers c + Private Key (d, n)', 'd = ' + Number(g.d || 0).toLocaleString() + ' | n = ' + Number(g.n || 0).toLocaleString(), '01')}
+          ${svgNodeBox(40, 112, 460, 54, 1, active, all, 'Private Modular Exponentiation: m = cᵈ mod n', 'Euler Theorem: (mᵉ)ᵈ ≡ m (mod n)', '02')}
+          ${svgNodeBox(40, 198, 460, 54, 2, active, all, 'Decode UTF-8 Bytes → Recovered Plaintext', '"' + (s.recovered_text || '') + '"', '03')}
+        </svg>`;
+    } else if (algo === 'HASHING' && mode === 'encrypt') {
+      titleEl.textContent = 'SHA-256 Hashing Flow Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 345" aria-label="SHA-256 hashing flow graph">
+          ${svgDefs()}
+          <line x1="270" y1="64" x2="270" y2="82" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="270" y1="130" x2="270" y2="148" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="270" y1="196" x2="270" y2="214" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+          <line x1="270" y1="262" x2="270" y2="280" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+          ${svgNodeBox(30, 16, 480, 48, 0, active, all, 'Plaintext → UTF-8 Bytes & Bits', (g.msg_bytes || 0) + ' bytes = ' + (g.bit_len || 0) + ' bits', '01')}
+          ${svgNodeBox(30, 86, 480, 44, 1, active, all, '512-Bit Padding (Msg + 0x80 + Zeros + Len)', 'Zero pad: ' + (g.zero_pad_bytes || 0) + ' bytes', '02')}
+          ${svgNodeBox(30, 152, 480, 44, 2, active, all, 'Message Schedule Expansion (W0 → W63)', '16 input words → 64 words via σ0, σ1', '03')}
+          ${svgNodeBox(30, 218, 480, 44, 3, active, all, '64 Compression Rounds (a…h + Ki + Wi)', 'No key — one-way Ch, Maj, Σ0, Σ1 mixing', '04')}
+          ${svgNodeBox(30, 284, 480, 48, 4, active, all, 'Final 256-Bit Digest & Avalanche Effect', (s.digest || '').slice(0, 32) + '…', '05')}
+        </svg>`;
+    } else {
+      titleEl.textContent = 'Hashing Verification & One-Way Graph';
+      svg = `
+        <svg class="viz-svg" viewBox="0 0 540 280" aria-label="Hashing verification flow graph">
+          ${svgDefs()}
+          <line x1="270" y1="78" x2="270" y2="104" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#vizArrowRed)" />
+          <line x1="270" y1="166" x2="270" y2="192" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+          ${svgNodeBox(30, 20, 480, 58, 0, active, all, 'One-Way Trapdoor (Cannot Decrypt)', 'Digest ↛ Plaintext (Information destroyed)', '01')}
+          ${svgNodeBox(30, 108, 480, 58, 1, active, all, 'Hash & Compare Verification', 'SHA-256(candidate) == stored → MATCH / MISMATCH', '02')}
+          ${svgNodeBox(30, 196, 480, 58, 2, active, all, 'Cinder Salted Password Hash (bcrypt)', 'Salt: ' + (g.salt_part || '').slice(0, 14) + '… · Cost: 2^' + (g.cost_factor || '12'), '03')}
+        </svg>`;
+    }
+
+    host.innerHTML = svg;
+
+    // Make SVG nodes interactive: clicking jumps directly to that step
+    host.querySelectorAll('.svg-node[data-jump-step]').forEach((node) => {
+      const jump = () => {
+        const idx = Number(node.getAttribute('data-jump-step'));
+        if (!Number.isNaN(idx)) {
+          stopAutoPlay();
+          state.showAll = false;
+          state.stepIndex = idx;
+          renderSteps();
+        }
+      };
+      node.addEventListener('click', jump);
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump(); }
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Right Half — Graph 2: Plaintext & Key Transformation Graphs
+   * ------------------------------------------------------------------ */
+  function renderTransformGraph() {
+    const host = $('vizTransformGraph');
+    const titleEl = $('vizTransformGraphTitle');
+    const metaEl = $('vizTransformGraphMeta');
+    if (!host || !state.data) return;
+
+    const algo = state.data.algo;
+    const mode = state.mode;
+    const g = state.data.graph_data || {};
+
+    if (algo === 'DES') {
+      titleEl.textContent = 'Plaintext Diffusion & Key Schedule Graph';
+      metaEl.textContent = mode === 'encrypt' ? 'Encrypt: 16 Rounds' : 'Decrypt: K16 → K1';
+
+      const series = mode === 'encrypt' ? (g.enc_diffusion || []) : (g.dec_diffusion || []);
+      const W = 500, H = 165, padL = 36, padR = 12, padT = 16, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const barW = Math.max(10, (plotW / Math.max(1, series.length)) - 6);
+
+      const bars = series.map((pt, i) => {
+        const x = padL + i * (plotW / series.length) + 3;
+        const bh = Math.max(2, (pt.pct / 100) * plotH);
+        const y = padT + plotH - bh;
+        const fill = pt.pct >= 45 ? '#ffd500' : '#2563eb';
+        return `
+          <g>
+            <title>Round ${pt.round} (${pt.subkey_label}): ${pt.bits_changed}/64 bits changed (${pt.pct}%)</title>
+            <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${fill}" stroke="#0a0a0a" stroke-width="1.5" />
+            <text x="${(x + barW / 2).toFixed(1)}" y="${H - 8}" font-size="8.5" text-anchor="middle" fill="#0a0a0a" class="svg-mono">R${pt.round}</text>
+          </g>`;
+      }).join('');
+
+      const y50 = padT + plotH * 0.5;
+      host.innerHTML = `
+        <div class="viz-graph-subpanel mt-0">
+          <div class="viz-graph-subhead">
+            <span>Plaintext Bit Diffusion Across 16 Feistel Rounds</span>
+            <span class="mono">% of 64 bits changed</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 ${W} ${H}" aria-label="DES plaintext bit diffusion chart">
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <line x1="${padL}" y1="${y50}" x2="${W - padR}" y2="${y50}" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4 3" />
+            <text x="${padL - 4}" y="${padT + 6}" font-size="8.5" text-anchor="end" fill="#52525b" class="svg-mono">100%</text>
+            <text x="${padL - 4}" y="${y50 + 3}" font-size="8.5" text-anchor="end" fill="#dc2626" class="svg-mono">50%</text>
+            <text x="${padL - 4}" y="${padT + plotH}" font-size="8.5" text-anchor="end" fill="#52525b" class="svg-mono">0%</text>
+            ${bars}
+          </svg>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#ffd500;"></span>High diffusion (≥45% bits flipped)</span>
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#2563eb;"></span>Early round</span>
+          </div>
+        </div>
+
+        <div class="viz-graph-subpanel">
+          <div class="viz-graph-subhead">
+            <span>What Happens to the Key (64b → 56b → 48b)</span>
+            <span class="mono">PC-1 &amp; PC-2</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 500 108" aria-label="DES key bit reduction graph">
+            <rect x="10" y="8" width="480" height="24" fill="#ffffff" stroke="#0a0a0a" stroke-width="2" />
+            <text x="18" y="24" font-size="10" font-weight="700" class="svg-mono">64-bit Raw Key: ${esc(g.key_hex || '')} (includes 8 parity bits)</text>
+
+            <rect x="10" y="42" width="420" height="24" fill="#fef9c3" stroke="#0a0a0a" stroke-width="2" />
+            <text x="18" y="58" font-size="10" font-weight="700" class="svg-mono">56-bit PC-1 (C0 28b | D0 28b): ${esc(g.pc1_hex || '')}</text>
+
+            <rect x="10" y="76" width="360" height="24" fill="#ffd500" stroke="#0a0a0a" stroke-width="2" />
+            <text x="18" y="92" font-size="10" font-weight="700" class="svg-mono">48-bit Subkeys (PC-2): K1=${esc(g.k1_hex || '')} … K16=${esc(g.k16_hex || '')}</text>
+          </svg>
+        </div>`;
+    } else if (algo === 'RSA') {
+      titleEl.textContent = 'Plaintext m → Ciphertext c & Key Graph';
+      metaEl.textContent = mode === 'encrypt' ? 'm → c = mᵉ mod n' : 'c → m = cᵈ mod n';
+
+      const items = g.items || [];
+      const maxC = Math.max(1, ...items.map((it) => Number(it.c || 0)));
+      const W = 500, H = 175, padL = 38, padR = 12, padT = 18, padB = 30;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const groupW = plotW / Math.max(1, items.length);
+      const bw = Math.max(6, Math.min(14, (groupW - 8) / 2));
+
+      const logScale = (val) => {
+        const denom = Math.log10(maxC + 10);
+        return denom > 0 ? Math.log10(Math.max(1, val) + 1) / denom : 0;
+      };
+
+      const bars = items.map((it, i) => {
+        const gx = padL + i * groupW + (groupW - (bw * 2 + 2)) / 2;
+        const hM = Math.max(4, logScale(it.m) * plotH);
+        const hC = Math.max(4, logScale(it.c) * plotH);
+        const yM = padT + plotH - hM;
+        const yC = padT + plotH - hC;
+        const firstX = mode === 'encrypt' ? gx : gx + bw + 2;
+        const secondX = mode === 'encrypt' ? gx + bw + 2 : gx;
+        return `
+          <g>
+            <title>'${esc(it.char)}': Plaintext m=${it.m} ↔ Ciphertext c=${Number(it.c).toLocaleString()}</title>
+            <rect x="${firstX.toFixed(1)}" y="${yM.toFixed(1)}" width="${bw.toFixed(1)}" height="${hM.toFixed(1)}" fill="#2563eb" stroke="#0a0a0a" stroke-width="1.3" />
+            <rect x="${secondX.toFixed(1)}" y="${yC.toFixed(1)}" width="${bw.toFixed(1)}" height="${hC.toFixed(1)}" fill="#ffd500" stroke="#0a0a0a" stroke-width="1.3" />
+            <text x="${(gx + bw + 1).toFixed(1)}" y="${H - 12}" font-size="9.5" font-weight="700" text-anchor="middle" fill="#0a0a0a" class="svg-mono">${esc(it.char)}</text>
+            <text x="${(gx + bw + 1).toFixed(1)}" y="${H - 2}" font-size="7.5" text-anchor="middle" fill="#52525b" class="svg-mono">${it.m}</text>
+          </g>`;
+      }).join('');
+
+      host.innerHTML = `
+        <div class="viz-graph-subpanel mt-0">
+          <div class="viz-graph-subhead">
+            <span>Plaintext Byte (m) vs Ciphertext Integer (c) — Log Scale</span>
+            <span class="mono">mod ${Number(g.n || 0).toLocaleString()}</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 ${W} ${H}" aria-label="RSA plaintext vs ciphertext value chart">
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <text x="${padL - 4}" y="${padT + 8}" font-size="8" text-anchor="end" fill="#52525b" class="svg-mono">10⁹</text>
+            <text x="${padL - 4}" y="${padT + plotH * 0.55}" font-size="8" text-anchor="end" fill="#52525b" class="svg-mono">10⁴</text>
+            <text x="${padL - 4}" y="${padT + plotH}" font-size="8" text-anchor="end" fill="#52525b" class="svg-mono">0</text>
+            ${bars}
+          </svg>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#2563eb;"></span>Plaintext m (0–255)</span>
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#ffd500;"></span>Ciphertext c = mᵉ mod n</span>
+          </div>
+        </div>
+
+        <div class="viz-graph-subpanel">
+          <div class="viz-graph-subhead">
+            <span>What Happens to the RSA Keys</span>
+            <span class="mono">(e × d) mod φ(n) = 1</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 500 104" aria-label="RSA key relationship graph">
+            ${svgDefs()}
+            <rect x="8" y="10" width="136" height="36" fill="#faf7f0" stroke="#0a0a0a" stroke-width="2" />
+            <text x="16" y="25" font-size="9.5" font-weight="700">Secret Primes</text>
+            <text x="16" y="39" font-size="9" class="svg-mono">p=${g.p}, q=${g.q}</text>
+
+            <line x1="144" y1="28" x2="176" y2="28" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+            <rect x="180" y="10" width="144" height="36" fill="#ffffff" stroke="#0a0a0a" stroke-width="2" />
+            <text x="188" y="25" font-size="9.5" font-weight="700">Modulus &amp; Totient</text>
+            <text x="188" y="39" font-size="8.5" class="svg-mono">n=${Number(g.n || 0).toLocaleString()}</text>
+
+            <line x1="324" y1="22" x2="352" y2="22" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+            <line x1="252" y1="46" x2="252" y2="64" stroke="#0a0a0a" stroke-width="2" marker-end="url(#vizArrow)" />
+
+            <rect x="356" y="6" width="136" height="40" fill="#ffd500" stroke="#0a0a0a" stroke-width="2" />
+            <text x="364" y="21" font-size="9.5" font-weight="700">Public Key (Lock)</text>
+            <text x="364" y="36" font-size="8.5" class="svg-mono">e=${g.e}</text>
+
+            <rect x="130" y="66" width="362" height="32" fill="#0a0a0a" stroke="#0a0a0a" stroke-width="2" />
+            <text x="140" y="86" fill="#ffd500" font-size="9.5" font-weight="700" class="svg-mono">Private Key (Unlock): d = ${Number(g.d || 0).toLocaleString()}   |   φ(n) = ${Number(g.phi || 0).toLocaleString()}</text>
+          </svg>
+        </div>`;
+    } else {
+      titleEl.textContent = 'Plaintext Diffusion & 256-Bit Avalanche Graph';
+      metaEl.textContent = `${g.diff_bits || 0}/256 bits flipped (${g.diff_pct || 0}%)`;
+
+      const series = g.round_diffusion || [];
+      const W = 500, H = 145, padL = 36, padR = 14, padT = 14, padB = 24;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const pts = series.map((pt, i) => {
+        const x = padL + (i / Math.max(1, series.length - 1)) * plotW;
+        const y = padT + plotH - (pt.pct / 100) * plotH;
+        return { x, y, pt };
+      });
+      const polyPoints = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaPoints = pts.length
+        ? `${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ${polyPoints} ${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)}`
+        : '';
+      const dots = pts.map((p) => `
+        <g>
+          <title>Round ${p.pt.round}: ${p.pt.bits_changed}/256 bits changed (${p.pt.pct}%)</title>
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#ffd500" stroke="#0a0a0a" stroke-width="1.5" />
+          ${(p.pt.round === 1 || p.pt.round % 16 === 0)
+            ? `<text x="${p.x.toFixed(1)}" y="${H - 6}" font-size="8.5" text-anchor="middle" fill="#0a0a0a" class="svg-mono">R${p.pt.round}</text>`
+            : ''}
+        </g>`).join('');
+
+      const y50 = padT + plotH * 0.5;
+      const origBits = g.bits_orig || '';
+      const tampBits = g.bits_tamp || '';
+      let bitCells = '';
+      for (let i = 0; i < origBits.length; i++) {
+        const flipped = origBits[i] !== tampBits[i];
+        const cls = flipped ? 'is-flipped' : (origBits[i] === '1' ? 'is-one' : '');
+        bitCells += `<span class="viz-bit-cell ${cls}" title="Bit ${i + 1}: ${origBits[i]} → ${tampBits[i]}${flipped ? ' (flipped)' : ''}"></span>`;
+      }
+
+      host.innerHTML = `
+        <div class="viz-graph-subpanel mt-0">
+          <div class="viz-graph-subhead">
+            <span>Plaintext State Mixing Across 64 SHA-256 Rounds</span>
+            <span class="mono">% of 256 bits mixed</span>
+          </div>
+          <svg class="viz-svg" viewBox="0 0 ${W} ${H}" aria-label="SHA-256 64-round state diffusion curve">
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#0a0a0a" stroke-width="1.5" />
+            <line x1="${padL}" y1="${y50}" x2="${W - padR}" y2="${y50}" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4 3" />
+            <text x="${padL - 4}" y="${padT + 6}" font-size="8.5" text-anchor="end" fill="#52525b" class="svg-mono">100%</text>
+            <text x="${padL - 4}" y="${y50 + 3}" font-size="8.5" text-anchor="end" fill="#dc2626" class="svg-mono">50%</text>
+            <text x="${padL - 4}" y="${padT + plotH}" font-size="8.5" text-anchor="end" fill="#52525b" class="svg-mono">0%</text>
+            ${areaPoints ? `<polygon points="${areaPoints}" fill="rgba(255,213,0,0.32)" />` : ''}
+            ${polyPoints ? `<polyline points="${polyPoints}" fill="none" stroke="#0a0a0a" stroke-width="2.2" />` : ''}
+            ${dots}
+          </svg>
+        </div>
+
+        <div class="viz-graph-subpanel">
+          <div class="viz-graph-subhead">
+            <span>256-Bit Avalanche Matrix (1-Char Change)</span>
+            <span class="mono">${g.diff_bits || 0} / 256 flipped</span>
+          </div>
+          <div class="viz-bit-grid">${bitCells}</div>
+          <div class="viz-legend">
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#ffd500;"></span>Flipped bit</span>
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#27272a;"></span>Unchanged 1</span>
+            <span class="viz-legend-item"><span class="viz-swatch" style="background:#ffffff;"></span>Unchanged 0</span>
+          </div>
+        </div>
+
+        <div class="viz-graph-subpanel">
+          <div class="viz-graph-subhead">
+            <span>Key vs Salt (Hashing Has No Decryption Key)</span>
+            <span class="mono">SHA-256 vs bcrypt</span>
+          </div>
+          <div class="viz-flow">
+            <div class="viz-box">
+              <div class="viz-box-label">SHA-256 Key</div>
+              <div class="viz-box-val">None (0-bit, Unkeyed)</div>
+            </div>
+            <div class="viz-box accent">
+              <div class="viz-box-label">Cinder bcrypt Salt</div>
+              <div class="viz-box-val">128-bit Random Salt (${esc((g.salt_part || '').slice(0, 12))}…)</div>
+            </div>
+          </div>
+        </div>`;
+    }
   }
 
   /* ------------------------------------------------------------------ *

@@ -323,9 +323,55 @@ def trace_des(message: str) -> dict:
         for sk in subkeys
     ]
 
+    # Compute per-round bit diffusion (Hamming distance from plaintext block 1) for graphs
+    p1_bits = _bytes_to_bits(blocks[0])
+    c1_bits = _bytes_to_bits(cipher_blocks[0])
+    sk_map = {f"K{sk['round']}": sk["_bits"] for sk in subkeys}
+
+    enc_diffusion = []
+    for r in first_enc_trace["rounds"]:
+        state_bits = f"{int(r['l_out'] + r['r_out'], 16):064b}"
+        changed = sum(1 for a, b in zip(p1_bits, state_bits) if a != b)
+        sk_bits = sk_map.get(r["subkey_label"], "")
+        enc_diffusion.append({
+            "round": r["round"],
+            "subkey_label": r["subkey_label"],
+            "bits_changed": changed,
+            "pct": round((changed / 64) * 100, 1),
+            "key_ones": sk_bits.count("1"),
+        })
+
+    dec_diffusion = []
+    for r in first_dec_trace["rounds"]:
+        state_bits = f"{int(r['l_out'] + r['r_out'], 16):064b}"
+        changed = sum(1 for a, b in zip(c1_bits, state_bits) if a != b)
+        sk_bits = sk_map.get(r["subkey_label"], "")
+        dec_diffusion.append({
+            "round": r["round"],
+            "subkey_label": r["subkey_label"],
+            "bits_changed": changed,
+            "pct": round((changed / 64) * 100, 1),
+            "key_ones": sk_bits.count("1"),
+        })
+
     return {
         "algo": "DES",
         "title": "DES (Data Encryption Standard — CBC Mode)",
+        "graph_data": {
+            "enc_diffusion": enc_diffusion,
+            "dec_diffusion": dec_diffusion,
+            "plain_block1_hex": blocks[0].hex(),
+            "iv_hex": iv_bytes.hex(),
+            "cipher_block1_hex": cipher_blocks[0].hex(),
+            "key_hex": key_bytes.hex(),
+            "pc1_hex": _bits_to_hex(pc1_bits),
+            "k1_hex": clean_subkeys[0]["key_hex"],
+            "k16_hex": clean_subkeys[-1]["key_hex"],
+            "l0_enc": first_enc_trace["l0_hex"],
+            "r0_enc": first_enc_trace["r0_hex"],
+            "l0_dec": first_dec_trace["l0_hex"],
+            "r0_dec": first_dec_trace["r0_hex"],
+        },
         "summary": {
             "key_size": "64-bit (56 effective bits)",
             "block_size": "64-bit (8 bytes)",
@@ -561,6 +607,16 @@ def trace_rsa(message: str) -> dict:
     return {
         "algo": "RSA",
         "title": "RSA (Asymmetric Public-Key Cryptography)",
+        "graph_data": {
+            "p": p,
+            "q": q,
+            "n": n,
+            "phi": phi,
+            "e": e,
+            "d": d,
+            "items": enc_items[:12],
+            "total_count": len(enc_items),
+        },
         "summary": {
             "key_size": "32-bit Educational Modulus (2048-bit in Cinder prod)",
             "p": str(p),
@@ -837,9 +893,35 @@ def trace_hashing(message: str) -> dict:
         bcrypt_hash,
     )
 
+    # Compute SHA-256 register diffusion across rounds 1..64 vs initial H0..H7
+    init_state_bits = "".join(f"{int(x, 16):032b}" for x in core["initial_h"])
+    round_diffusion = []
+    for r in core["rounds"]:
+        if r["round"] == 1 or r["round"] % 4 == 0:
+            st_bits = "".join(f"{int(r[k], 16):032b}" for k in ("a", "b", "c", "d", "e", "f", "g", "h"))
+            changed = sum(1 for a, b in zip(init_state_bits, st_bits) if a != b)
+            round_diffusion.append({
+                "round": r["round"],
+                "bits_changed": changed,
+                "pct": round((changed / 256) * 100, 1),
+            })
+
     return {
         "algo": "HASHING",
         "title": "Cryptographic Hashing (SHA-256 & bcrypt)",
+        "graph_data": {
+            "bits_orig": bits_orig,
+            "bits_tamp": bits_tamp,
+            "diff_bits": diff_bits,
+            "diff_pct": diff_pct,
+            "round_diffusion": round_diffusion,
+            "msg_bytes": len(raw),
+            "zero_pad_bytes": core["zero_pad_bytes"],
+            "bit_len": core["bit_len"],
+            "tampered_msg": tampered_msg,
+            "salt_part": bcrypt_hash[7:29],
+            "cost_factor": bcrypt_hash[4:6],
+        },
         "summary": {
             "output_size": "256-bit (64 hex chars)",
             "block_size": "512-bit (64 bytes)",

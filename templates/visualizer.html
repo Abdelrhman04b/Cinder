@@ -152,8 +152,39 @@
       <!-- Visual Clickable Step Pipeline -->
       <div id="vizPipeline" class="viz-pipeline mb-4" role="navigation" aria-label="Steps timeline"></div>
 
-      <!-- Step-by-Step Rendered Cards -->
-      <div id="vizStage" class="viz-stage"></div>
+      <!-- Split Screen: Left = Steps & What We Do | Right = Live Graphs -->
+      <div class="viz-split">
+        <div class="viz-split-col">
+          <div class="viz-col-head">
+            <span class="num">A</span>
+            <span>Steps &amp; What We Do</span>
+          </div>
+          <div id="vizStage" class="viz-stage"></div>
+        </div>
+
+        <aside class="viz-split-col viz-split-sticky" aria-label="Visual algorithm graphs">
+          <div class="viz-col-head">
+            <span class="num">B</span>
+            <span>Live Algorithm &amp; Plaintext/Key Graphs</span>
+          </div>
+
+          <div class="viz-graph-card mb-3">
+            <div class="viz-graph-head">
+              <h3 id="vizFlowGraphTitle" class="viz-graph-title">Algorithm Flow Graph</h3>
+              <span class="small-meta mono">Click a node to jump</span>
+            </div>
+            <div id="vizFlowGraph" class="viz-graph-body"></div>
+          </div>
+
+          <div class="viz-graph-card">
+            <div class="viz-graph-head">
+              <h3 id="vizTransformGraphTitle" class="viz-graph-title">Plaintext &amp; Key Transformation</h3>
+              <span id="vizTransformGraphMeta" class="tag-dark">Live</span>
+            </div>
+            <div id="vizTransformGraph" class="viz-graph-body"></div>
+          </div>
+        </aside>
+      </div>
     </div>
   </section>
 </div>
