@@ -312,21 +312,20 @@ const USE_MOCK = false;
     let link = pick(data, ['link', 'url', 'share_link', 'share_url']);
     if (typeof link !== 'string' && typeof dropId === 'string') link = location.origin + '/drop/' + encodeURIComponent(dropId);
     if (typeof link !== 'string' || !link) return null;
-    if (link.startsWith('/')) {
-      try { link = new URL(link, location.origin).href; } catch (e) { link = location.origin + link; }
-    }
+    // The backend returns a relative path (/drop/<id>); make it a full shareable URL.
+    if (link.charAt(0) === '/') link = location.origin + link;
     return {
       link: link,
-      timeMs: Number(pick(data, ['encryption_ms', 'encryption_time_ms', 'time_ms', 'encryption_time'])),
-      size: Number(pick(data, ['ciphertext_size', 'ciphertext_bytes', 'size_bytes', 'size'])),
+      timeMs: Number(pick(data, ['time_ms', 'encryption_ms', 'encryption_time_ms', 'encryption_time'])),
+      size: Number(pick(data, ['size_bytes', 'ciphertext_size', 'ciphertext_bytes', 'size'])),
       vernamKey: typeof data.vernam_key === 'string' ? data.vernam_key : '',
     };
   }
 
   function normalizeBenchRow(raw, fallbackName, fallbackKey) {
     if (!raw || typeof raw !== 'object') return null;
-    const time = Number(pick(raw, ['encryption_ms', 'encryption_time_ms', 'time_ms', 'encryption_time']));
-    const size = Number(pick(raw, ['output_size', 'output_bytes', 'ciphertext_size', 'size_bytes', 'size']));
+    const time = Number(pick(raw, ['time_ms', 'encryption_ms', 'encryption_time_ms', 'encryption_time']));
+    const size = Number(pick(raw, ['size_bytes', 'output_size', 'output_bytes', 'ciphertext_size', 'size']));
     if (!Number.isFinite(time) || !Number.isFinite(size)) return null;
     const keySize = pick(raw, ['key_size', 'key_bits']);
     return {
@@ -1133,8 +1132,10 @@ const USE_MOCK = false;
         if (response.status === 404) { showGone(); return; }
         if (!response.ok) { showUnlockError(await describeFailure(response)); return; }
 
+        // Text drops come back as JSON; file drops are always a binary download
+        // (even if the file itself happens to be a .json file).
         const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
-        if (contentType.includes('application/json')) {
+        if (!info.isFile && contentType.includes('application/json')) {
           const data = await readJson(response);
           const text = data && pick(data, ['text', 'plaintext', 'message']);
           if (typeof text !== 'string') { showUnlockError('The server response did not include the decrypted text.'); return; }
