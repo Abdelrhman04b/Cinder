@@ -312,10 +312,13 @@ const USE_MOCK = false;
     let link = pick(data, ['link', 'url', 'share_link', 'share_url']);
     if (typeof link !== 'string' && typeof dropId === 'string') link = location.origin + '/drop/' + encodeURIComponent(dropId);
     if (typeof link !== 'string' || !link) return null;
+    if (link.startsWith('/')) {
+      try { link = new URL(link, location.origin).href; } catch (e) { link = location.origin + link; }
+    }
     return {
       link: link,
       timeMs: Number(pick(data, ['encryption_ms', 'encryption_time_ms', 'time_ms', 'encryption_time'])),
-      size: Number(pick(data, ['ciphertext_size', 'ciphertext_bytes', 'size'])),
+      size: Number(pick(data, ['ciphertext_size', 'ciphertext_bytes', 'size_bytes', 'size'])),
       vernamKey: typeof data.vernam_key === 'string' ? data.vernam_key : '',
     };
   }
@@ -323,7 +326,7 @@ const USE_MOCK = false;
   function normalizeBenchRow(raw, fallbackName, fallbackKey) {
     if (!raw || typeof raw !== 'object') return null;
     const time = Number(pick(raw, ['encryption_ms', 'encryption_time_ms', 'time_ms', 'encryption_time']));
-    const size = Number(pick(raw, ['output_size', 'output_bytes', 'ciphertext_size', 'size']));
+    const size = Number(pick(raw, ['output_size', 'output_bytes', 'ciphertext_size', 'size_bytes', 'size']));
     if (!Number.isFinite(time) || !Number.isFinite(size)) return null;
     const keySize = pick(raw, ['key_size', 'key_bits']);
     return {

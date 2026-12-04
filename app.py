@@ -343,7 +343,7 @@ def create_drop():
 
     response = {
         "drop_id": drop_id,
-        "link": f"/drop/{drop_id}",
+        "link": f"{request.host_url.rstrip('/')}/drop/{drop_id}",
         "time_ms": time_ms,
         "size_bytes": size_bytes,
         "max_reads": max_reads,
