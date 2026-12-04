@@ -145,6 +145,16 @@ textarea.form-control { resize: vertical; }
 .key-out { min-height: 14rem; white-space: pre; overflow: auto; }
 .input-row { display: flex; gap: .5rem; flex-wrap: wrap; }
 .input-row .form-control { flex: 1 1 14rem; min-width: 0; }
+.expire-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.expire-unit { display: flex; flex-direction: column; }
+.expire-unit .form-control { text-align: center; font-weight: 700; padding: .6rem .5rem; }
+.expire-unit-label {
+  display: block; text-align: center; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  background: var(--paper); border: var(--border); border-top: 0; padding: .2rem .35rem; color: var(--muted);
+}
+@media (max-width: 575.98px) {
+  .countdown { flex-wrap: wrap; }
+}
 
 /* ---------- Buttons ---------- */
 .btn-cinder, .btn-blue, .btn-ghost {

@@ -355,12 +355,17 @@ const USE_MOCK = false;
     if (!algo) return null;
     const filename = typeof data.filename === 'string' && data.filename ? data.filename : '';
     const contentType = String(pick(data, ['content_type', 'type']) || '').toLowerCase();
+    const maxReads = Math.max(1, Number(pick(data, ['max_reads'])) || 1);
+    const rawRemaining = pick(data, ['remaining_reads']);
+    const remainingReads = rawRemaining === undefined ? maxReads : Math.max(0, Number(rawRemaining) || 0);
     return {
       algo: algo,
       isFile: contentType === 'file' || Boolean(filename),
       filename: filename,
       expiresAt: pick(data, ['expires_at', 'expires']),
       hasPassword: data.has_password === true,
+      maxReads: maxReads,
+      remainingReads: remainingReads,
     };
   }
 
@@ -463,13 +468,19 @@ const USE_MOCK = false;
       if (!bytes) return mockJson({ error: 'There is nothing to encrypt.' }, 400);
 
       const id = 'mock-' + toHex(randomBytes(4));
-      const minutes = Number(fd.get('expire_minutes')) || 5;
+      const days = Number(fd.get('expire_days')) || 0;
+      const hours = Number(fd.get('expire_hours')) || 0;
+      const mins = Number(fd.get('expire_minutes')) || 0;
+      const minutes = (days * 1440 + hours * 60 + mins) || 5;
+      const maxReads = Math.max(1, Number(fd.get('max_reads')) || 1);
       saveMockDrop(id, {
         algo: algo,
         content_type: fd.get('type') === 'file' ? 'file' : 'text',
         filename: fd.get('file') && fd.get('file').name ? fd.get('file').name : null,
         has_password: Boolean(fd.get('password')),
         expires_at: new Date(Date.now() + minutes * 60000).toISOString(),
+        max_reads: maxReads,
+        remaining_reads: maxReads,
       });
       const body = {
         drop_id: id,
@@ -612,7 +623,10 @@ const USE_MOCK = false;
     const fileInput = $('#secretFile');
     const fileInfo = $('#fileInfo');
     const algoSelect = $('#algo');
-    const expireSelect = $('#expire');
+    const expireDays = $('#expireDays');
+    const expireHours = $('#expireHours');
+    const expireMinutes = $('#expireMinutes');
+    const maxReadsInput = $('#maxReads');
     const pubKeySection = $('#pubKeySection');
     const pubKey = $('#publicKey');
     const password = $('#linkPassword');
@@ -701,13 +715,44 @@ const USE_MOCK = false;
       return null;
     }
 
+    function parseWholeNumber(input) {
+      const raw = String(input.value || '').trim();
+      if (raw === '') return 0;
+      if (!/^\d+$/.test(raw)) return NaN;
+      return Number(raw);
+    }
+
+    function validateExpiryAndReads() {
+      const days = parseWholeNumber(expireDays);
+      if (!Number.isInteger(days) || days < 0) return { field: expireDays, message: 'Days must be 0 or a positive whole number.' };
+      const hours = parseWholeNumber(expireHours);
+      if (!Number.isInteger(hours) || hours < 0) return { field: expireHours, message: 'Hours must be 0 or a positive whole number.' };
+      const mins = parseWholeNumber(expireMinutes);
+      if (!Number.isInteger(mins) || mins < 0) return { field: expireMinutes, message: 'Minutes must be 0 or a positive whole number.' };
+
+      const totalMinutes = days * 1440 + hours * 60 + mins;
+      if (totalMinutes <= 0) {
+        return { field: expireMinutes, message: 'Set an expiration time of at least 1 minute.' };
+      }
+      if (totalMinutes > 365 * 1440) {
+        return { field: expireDays, message: 'Expiration time cannot exceed 365 days.' };
+      }
+
+      const maxReads = parseWholeNumber(maxReadsInput);
+      if (!Number.isInteger(maxReads) || maxReads < 1 || maxReads > 1000) {
+        return { field: maxReadsInput, message: 'Max opens must be a whole number between 1 and 1000.' };
+      }
+
+      return { days, hours, mins, maxReads };
+    }
+
     function showFormError(message) {
       $('#formErrorText').textContent = message;
       formError.hidden = false;
     }
     function clearFormError() {
       formError.hidden = true;
-      [textArea, fileInput, pubKey].forEach((f) => f.removeAttribute('aria-invalid'));
+      [textArea, fileInput, pubKey, expireDays, expireHours, expireMinutes, maxReadsInput].forEach((f) => f.removeAttribute('aria-invalid'));
     }
     function markInvalid(problem) {
       problem.field.setAttribute('aria-invalid', 'true');
@@ -730,12 +775,18 @@ const USE_MOCK = false;
       const problem = validatePayload(algo, algo !== 'VERNAM');
       if (problem) { showFormError(problem.message); markInvalid(problem); return; }
 
+      const expiryCheck = validateExpiryAndReads();
+      if (expiryCheck.field) { showFormError(expiryCheck.message); markInvalid(expiryCheck); return; }
+
       const fd = new FormData();
       fd.append('algo', algo);
       appendPayload(fd);
       if (algo !== 'VERNAM') fd.append('public_key', pubKey.value.trim());
       if (password.value) fd.append('password', password.value);
-      fd.append('expire_minutes', expireSelect.value);
+      fd.append('expire_days', String(expiryCheck.days));
+      fd.append('expire_hours', String(expiryCheck.hours));
+      fd.append('expire_minutes', String(expiryCheck.mins));
+      fd.append('max_reads', String(expiryCheck.maxReads));
 
       setLoading(submitBtn, true, 'Encrypting...');
       try {
@@ -893,14 +944,31 @@ const USE_MOCK = false;
       const box = $('#countdown');
       if (!Number.isFinite(target)) { box.hidden = true; return; }
       box.hidden = false;
+      const dayBox = $('#cdDayBox');
+      const hrBox = $('#cdHrBox');
       const tick = () => {
         const remaining = target - Date.now();
         if (remaining <= 0) { showGone(); return; }
-        $('#cdMin').textContent = pad2(Math.floor(remaining / 60000));
-        $('#cdSec').textContent = pad2(Math.floor((remaining % 60000) / 1000));
+        const totalSec = Math.floor(remaining / 1000);
+        const days = Math.floor(totalSec / 86400);
+        const hours = Math.floor((totalSec % 86400) / 3600);
+        const mins = Math.floor((totalSec % 3600) / 60);
+        const secs = totalSec % 60;
+        dayBox.hidden = days === 0;
+        hrBox.hidden = days === 0 && hours === 0;
+        $('#cdDay').textContent = days >= 100 ? String(days) : pad2(days);
+        $('#cdHr').textContent = pad2(hours);
+        $('#cdMin').textContent = pad2(mins);
+        $('#cdSec').textContent = pad2(secs);
       };
       tick();
       countdownTimer = setInterval(tick, 1000);
+    }
+
+    function formatReadsStatus(remaining, max) {
+      if (remaining <= 0) return '0 of ' + max + ' (burned)';
+      if (max === 1) return '1 of 1 (burns after reading)';
+      return remaining + ' of ' + max;
     }
 
     /* --- rendering --- */
@@ -912,7 +980,11 @@ const USE_MOCK = false;
       $('#filenameText').textContent = data.filename;
       const expiry = new Date(data.expiresAt);
       $('#expiresText').textContent = Number.isFinite(expiry.getTime()) ? expiry.toLocaleString() : 'Unknown';
+      $('#readsStatus').textContent = formatReadsStatus(data.remainingReads, data.maxReads);
       $('#passwordStatus').textContent = data.hasPassword ? 'Required' : 'Not required';
+      $('#burnWarningText').textContent = data.remainingReads <= 1
+        ? 'Opening this secret successfully will permanently destroy the server copy.'
+        : 'Opening this secret will use 1 of ' + data.remainingReads + ' remaining opens. It will be destroyed after the last open.';
 
       $('#passwordGroup').hidden = !data.hasPassword;
       const vernam = data.algo === 'VERNAM';
@@ -944,31 +1016,47 @@ const USE_MOCK = false;
       vernamInput.value = '';
     }
 
-    function successBannerText() {
-      return USE_MOCK
-        ? 'Demo result. Mock mode does not decrypt anything or destroy anything on a server.'
-        : 'Decrypted successfully. Server copy has been permanently destroyed.';
+    function successBannerText(remainingReads, burned) {
+      if (USE_MOCK) {
+        return 'Demo result. Mock mode does not decrypt anything or destroy anything on a server.';
+      }
+      if (burned || remainingReads <= 0) {
+        return 'Decrypted successfully. Server copy has been permanently destroyed.';
+      }
+      return 'Decrypted successfully. ' + remainingReads + ' ' + (remainingReads === 1 ? 'open' : 'opens') + ' remaining before destruction.';
     }
 
-    function showTextResult(text) {
-      stopCountdown();
-      $('#countdown').hidden = true;
+    function applyPostUnlockState(remainingReads, burned) {
+      const rem = Number.isFinite(remainingReads) ? Math.max(0, remainingReads) : 0;
+      const isBurned = burned !== undefined ? Boolean(burned) : rem <= 0;
+      if (info) {
+        info.remainingReads = rem;
+        $('#readsStatus').textContent = formatReadsStatus(rem, info.maxReads);
+      }
+      if (isBurned) {
+        stopCountdown();
+        $('#countdown').hidden = true;
+      }
+      return { rem, isBurned };
+    }
+
+    function showTextResult(text, remainingReads, burned) {
+      const state = applyPostUnlockState(remainingReads, burned);
       $('#plainText').textContent = text;
-      $('#successBanner').textContent = successBannerText();
+      $('#successBanner').textContent = successBannerText(state.rem, state.isBurned);
       clearSensitiveFields();
       show(['infoCard', 'textResult']);
       $('#textResult').focus({ preventScroll: true });
     }
 
-    function showFileResult(blob, filename) {
-      stopCountdown();
-      $('#countdown').hidden = true;
+    function showFileResult(blob, filename, remainingReads, burned) {
+      const state = applyPostUnlockState(remainingReads, burned);
       fileBlob = blob;
       fileName = sanitizeFilename(filename, 'secret.bin');
       $('#fileResultName').textContent = fileName;
       $('#fileBanner').textContent = USE_MOCK
         ? 'Demo download. Mock mode does not decrypt anything or destroy anything on a server.'
-        : 'Decrypted successfully. Server copy has been permanently destroyed.';
+        : successBannerText(state.rem, state.isBurned);
       clearSensitiveFields();
       show(['infoCard', 'fileResult']);
       downloadBlob(fileBlob, fileName);
@@ -1047,11 +1135,17 @@ const USE_MOCK = false;
           const data = await readJson(response);
           const text = data && pick(data, ['text', 'plaintext', 'message']);
           if (typeof text !== 'string') { showUnlockError('The server response did not include the decrypted text.'); return; }
-          showTextResult(text);
+          const rem = data.remaining_reads !== undefined ? Number(data.remaining_reads) : 0;
+          const burned = data.burned !== undefined ? Boolean(data.burned) : rem <= 0;
+          showTextResult(text, rem, burned);
         } else {
           const blob = await response.blob();
           const name = info.filename || filenameFromDisposition(response.headers.get('Content-Disposition'));
-          showFileResult(blob, name);
+          const remHeader = response.headers.get('X-Remaining-Reads');
+          const burnedHeader = response.headers.get('X-Burned');
+          const rem = remHeader !== null ? Number(remHeader) : 0;
+          const burned = burnedHeader !== null ? burnedHeader === 'true' : rem <= 0;
+          showFileResult(blob, name, rem, burned);
         }
       } catch (err) {
         showUnlockError(errorMessage(err));
