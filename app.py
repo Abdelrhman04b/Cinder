@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 
 import auth_hash
 import crypto_engine
+import crypto_visualizer
 import database
 
 UPLOADS_DIR = "uploads"
@@ -224,6 +225,11 @@ def index():
 @app.get("/keys")
 def keys():
     return render_template("keys.html")
+
+
+@app.get("/visualizer")
+def visualizer():
+    return render_template("visualizer.html")
 
 
 @app.get("/drop/<drop_id>")
@@ -476,6 +482,18 @@ def benchmark():
             "size_bytes": des_result.get("size_bytes", len(des_result["ciphertext"])),
         },
     }, 200
+
+
+@app.post("/api/visualize")
+def visualize_algorithm():
+    body = request.get_json(silent=True) or {}
+    message = body.get("message")
+    algo = body.get("algo", "DES")
+    try:
+        result = crypto_visualizer.build_visualization(message, algo)
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+    return result, 200
 
 
 if __name__ == "__main__":

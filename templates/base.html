@@ -43,6 +43,10 @@
               <a class="nav-link-x {% if request.path == '/keys' %}is-active{% endif %}" href="/keys"
                  {% if request.path == '/keys' %}aria-current="page"{% endif %}>RSA Key Generator</a>
             </li>
+            <li class="nav-item">
+              <a class="nav-link-x {% if request.path == '/visualizer' %}is-active{% endif %}" href="/visualizer"
+                 {% if request.path == '/visualizer' %}aria-current="page"{% endif %}>Algorithm Visualizer</a>
+            </li>
           </ul>
           <span class="status-pill"><span class="dot" aria-hidden="true"></span>Burn-after-reading active</span>
         </div>
@@ -77,6 +81,7 @@
       <nav class="d-flex gap-4" aria-label="Footer navigation">
         <a href="/" class="{% if request.path == '/' %}is-active{% endif %}">Send Secret</a>
         <a href="/keys" class="{% if request.path == '/keys' %}is-active{% endif %}">RSA Key Generator</a>
+        <a href="/visualizer" class="{% if request.path == '/visualizer' %}is-active{% endif %}">Algorithm Visualizer</a>
       </nav>
     </div>
   </footer>
@@ -85,5 +90,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="{{ url_for('static', filename='main.js') }}"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>
