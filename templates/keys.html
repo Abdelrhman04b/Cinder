@@ -1,7 +1,7 @@
 <!-- Owner: Person 3 (Frontend) -->
 {% extends "base.html" %}
 
-{% block title %}RSA Key Generator{% endblock %}
+{% block title %}Key &amp; Square Lab{% endblock %}
 {% block page %}keys{% endblock %}
 
 {% block hero %}
@@ -9,16 +9,17 @@
   <div class="container">
     <div class="row align-items-end g-4">
       <div class="col-lg-8">
-        <p class="eyebrow"><span class="sq" aria-hidden="true"></span>Asymmetric key vault</p>
-        <h1 class="hero-title">RSA Key Generator</h1>
+        <p class="eyebrow"><span class="sq" aria-hidden="true"></span>From-scratch key tools</p>
+        <h1 class="hero-title">Key &amp; <span class="hl">Square</span> Lab</h1>
         <p class="hero-lead mb-0">
-          Create a 2048-bit PEM key pair. Give the public key to the sender and keep the private key.
-          You need the private key to open AES and DES secrets. This page does not save keys in your browser.
+          Build and inspect a <strong>5×5 Playfair Square</strong> from any keyword, or generate a cryptographically random
+          <strong>64-bit DES Key</strong> (16 hexadecimal characters) ready to use when sending a secret.
         </p>
       </div>
       <div class="col-lg-4 text-lg-end">
-        <button type="button" id="generateBtn" class="btn-cinder">
-          <span class="btn-label">Generate New 2048-bit RSA Key Pair</span>
+        <button type="button" id="genServerDesBtn" class="btn-cinder">
+          <i class="bi bi-key-fill" aria-hidden="true"></i>
+          <span class="btn-label">Generate 64-Bit DES Key</span>
         </button>
       </div>
     </div>
@@ -33,37 +34,44 @@
 
 <div class="row g-4">
   <div class="col-lg-6">
-    <section class="panel h-100" aria-labelledby="pubTitle">
+    <section class="panel h-100" aria-labelledby="squareTitle">
       <div class="panel-head">
-        <h2 id="pubTitle" class="panel-title"><span class="num">1</span>Public key <span class="optional">(share with sender)</span></h2>
-        <i class="bi bi-unlock" aria-hidden="true"></i>
+        <h2 id="squareTitle" class="panel-title"><span class="num">1</span>Playfair 5×5 Square</h2>
+        <span class="tag-dark">I / J Merged</span>
       </div>
       <div class="panel-body">
-        <label for="publicKeyOut" class="visually-hidden">Public key PEM</label>
-        <textarea id="publicKeyOut" class="form-control mono key-out" rows="10" readonly spellcheck="false"
-                  placeholder="Your public key will appear here."></textarea>
-        <div class="d-flex flex-wrap justify-content-between gap-2 mt-3">
-          <button type="button" id="copyPubBtn" class="btn-ghost" disabled><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Key</span></button>
-          <button type="button" id="dlPubBtn" class="btn-blue" disabled><span class="btn-label">Download public_key.pem</span></button>
+        <label for="squareKeyword" class="field-label">Playfair keyword</label>
+        <div class="input-row">
+          <input id="squareKeyword" type="text" class="form-control mono" spellcheck="false" autocomplete="off"
+                 placeholder="e.g. MONARCHY">
+          <button type="button" id="buildSquareBtn" class="btn-cinder">
+            <span class="btn-label">Build Square</span>
+          </button>
         </div>
+        <label for="squareOut" class="field-label mt-3">5×5 key matrix</label>
+        <pre id="squareOut" class="plain-out mono" aria-live="polite">The square will appear here.</pre>
+        <button type="button" id="copySquareBtn" class="btn-ghost mt-3" disabled>
+          <i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Square</span>
+        </button>
       </div>
     </section>
   </div>
 
   <div class="col-lg-6">
-    <section class="panel h-100" aria-labelledby="privTitle">
+    <section class="panel h-100" aria-labelledby="desKeyLabTitle">
       <div class="panel-head">
-        <h2 id="privTitle" class="panel-title"><span class="num">2</span>Private key <span class="optional">(keep secret)</span></h2>
-        <span class="tag-dark">Never share</span>
+        <h2 id="desKeyLabTitle" class="panel-title"><span class="num">2</span>DES 64-Bit Key Generator</h2>
+        <span class="tag-dark">56 Effective Bits</span>
       </div>
       <div class="panel-body">
-        <label for="privateKeyOut" class="visually-hidden">Private key PEM</label>
-        <textarea id="privateKeyOut" class="form-control mono key-out" rows="10" readonly spellcheck="false"
-                  placeholder="Your private key will appear here."></textarea>
-        <div class="d-flex flex-wrap justify-content-between gap-2 mt-3">
-          <button type="button" id="copyPrivBtn" class="btn-ghost" disabled><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Key</span></button>
-          <button type="button" id="dlPrivBtn" class="btn-blue" disabled><span class="btn-label">Download private_key.pem</span></button>
-        </div>
+        <label for="desKeyOut" class="field-label">Generated 64-bit DES key (16 hex chars = 8 bytes)</label>
+        <input id="desKeyOut" type="text" class="form-control mono" readonly
+               placeholder="Click 'Generate 64-Bit DES Key' above">
+        <label for="desKeyBitsOut" class="field-label mt-3">64-bit binary breakdown (8 bytes)</label>
+        <pre id="desKeyBitsOut" class="plain-out mono" aria-live="polite">Binary bits will appear here.</pre>
+        <button type="button" id="copyGeneratedDesBtn" class="btn-ghost mt-3" disabled>
+          <i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy DES Key</span>
+        </button>
       </div>
     </section>
   </div>

@@ -1,4 +1,4 @@
- <!-- Owner: Person 3 (Frontend) -->
+<!-- Owner: Person 3 (Frontend) -->
 {% extends "base.html" %}
 
 {% block title %}Send a secret{% endblock %}
@@ -12,13 +12,14 @@
         <p class="eyebrow"><span class="sq" aria-hidden="true"></span>Zero-trace crypto drop</p>
         <h1 class="hero-title">Send secrets that <span class="hl">burn</span> after reading.</h1>
         <p class="hero-lead">
-          Encrypt a message or file with AES-256 + RSA, DES + RSA, or a one-time pad. You get a link that opens once,
-          then the server copy is deleted.
+          Encrypt secrets with our <strong>Playfair</strong> (5×5 digraph matrix) or
+          <strong>DES-CBC</strong> (64-bit Feistel block cipher) engines. Share the link and key over separate channels;
+          once the read limit or timer expires, the server copy is destroyed forever.
         </p>
         <ul class="chip-strip" aria-label="Supported methods">
-          <li>AES-256 + RSA-2048</li>
-          <li>Vernam One-Time Pad</li>
-          <li>Deleted after first read</li>
+          <li>Playfair 5×5</li>
+          <li>DES-CBC 16 Rounds</li>
+          <li>Deleted after the last read</li>
         </ul>
       </div>
       <div class="col-lg-5 d-none d-md-block">
@@ -49,40 +50,42 @@
 </div>
 
 <form id="secretForm" class="panel" novalidate autocomplete="off">
-  <!-- A. Payload selection -->
+  <!-- A. Payload switcher -->
   <div class="seg" role="tablist" aria-label="Payload type">
-    <button type="button" id="tabText" class="seg-btn is-active" role="tab" aria-selected="true" aria-controls="panelText" data-mode="text">
-      <i class="bi bi-file-earmark-text" aria-hidden="true"></i> Secret Text
+    <button type="button" id="tabText" class="seg-btn is-active" role="tab" aria-selected="true" data-mode="text">
+      <i class="bi bi-chat-square-text" aria-hidden="true"></i> Secret Text
     </button>
-    <button type="button" id="tabFile" class="seg-btn" role="tab" aria-selected="false" aria-controls="panelFile" data-mode="file">
-      <i class="bi bi-upload" aria-hidden="true"></i> Upload File
+    <button type="button" id="tabFile" class="seg-btn" role="tab" aria-selected="false" data-mode="file" disabled
+            title="Switch algorithm to DES to encrypt files">
+      <i class="bi bi-file-earmark-lock2" aria-hidden="true"></i> Upload File (DES)
     </button>
   </div>
 
   <div class="panel-body">
-    <div id="panelText" role="tabpanel" aria-labelledby="tabText" class="field">
+    <!-- B1. Algorithm selector -->
+    <div class="field">
+      <label for="algo" class="field-label">Encryption algorithm</label>
+      <select id="algo" class="form-select mono">
+        <option value="PLAYFAIR" selected>Playfair — 5×5 Digraph Matrix (Letters A–Z, Classical Text)</option>
+        <option value="DES">DES-CBC — 64-Bit Feistel Block Cipher (Full UTF-8 Text &amp; Files)</option>
+      </select>
+    </div>
+
+    <!-- A1. Text payload -->
+    <div id="panelText" class="field">
       <div class="d-flex justify-content-between align-items-baseline">
-        <label for="secretText" class="field-label">Secret payload</label>
+        <label for="secretText" class="field-label">Secret message</label>
         <span id="charCount" class="mono small-meta" aria-live="off">0 / 5000 chars</span>
       </div>
       <textarea id="secretText" class="form-control mono" rows="5" maxlength="5000"
-                placeholder="Paste API credentials, private notes, or one-time recovery tokens..."></textarea>
+                placeholder="Playfair: letters A–Z encrypted (J treated as I). DES: full UTF-8 text preserved exactly."></textarea>
     </div>
 
-    <div id="panelFile" role="tabpanel" aria-labelledby="tabFile" class="field" hidden>
-      <label for="secretFile" class="field-label">File to encrypt</label>
+    <!-- A2. File payload (DES only) -->
+    <div id="panelFile" class="field" hidden>
+      <label for="secretFile" class="field-label">File to encrypt (up to 16 MB)</label>
       <input id="secretFile" type="file" class="form-control">
-      <p id="fileInfo" class="file-info mono" aria-live="polite">No file selected.</p>
-    </div>
-
-    <!-- B. Algorithm -->
-    <div class="field">
-      <label for="algo" class="field-label">Encryption algorithm</label>
-      <select id="algo" class="form-select">
-        <option value="AES" selected>AES-256 + RSA (Recommended)</option>
-        <option value="DES">DES + RSA (Legacy Comparison)</option>
-        <option value="VERNAM">Vernam / One-Time Pad (Short Text Only)</option>
-      </select>
+      <p id="fileMeta" class="file-info mono">No file selected.</p>
     </div>
 
     <!-- B2. Expiration time + Max opens -->
@@ -113,33 +116,40 @@
       </div>
     </div>
 
-    <div id="vernamWarning" class="note note-warn" role="note" hidden>
-      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-      <div>
-        <strong>Short text only.</strong> The one-time pad key is as long as your message, so it works for text up to
-        <span id="vernamLimit">500</span> characters and not for files. The key is shown once after encryption.
-        Send it to the recipient through a different channel than the link.
-      </div>
+    <!-- C1. Playfair keyword -->
+    <div id="keywordSection" class="field">
+      <label for="playfairKeyword" class="field-label">Playfair keyword</label>
+      <input id="playfairKeyword" type="text" class="form-control mono" spellcheck="false" autocomplete="off"
+             placeholder="e.g. MONARCHY">
+      <p class="small-meta mt-2 mb-0">
+        Only letters are used. Repeated letters are skipped, and J is written as I.
+        The recipient needs this same keyword. It is never stored on the server.
+      </p>
     </div>
 
-    <!-- C. Recipient public key (hidden for Vernam) -->
-    <div id="pubKeySection" class="field">
-      <div class="d-flex justify-content-between align-items-end gap-2 mb-1">
-        <label for="publicKey" class="field-label mb-0">Recipient public key (.pem)</label>
-        <button type="button" id="loadPemBtn" class="btn-blue btn-sm-x">
-          <i class="bi bi-upload" aria-hidden="true"></i> <span class="btn-label">Load .pem file</span>
+    <!-- C2. DES 64-bit key -->
+    <div id="desKeySection" class="field" hidden>
+      <label for="desKeyInput" class="field-label">DES 64-bit key</label>
+      <div class="input-row">
+        <input id="desKeyInput" type="text" class="form-control mono" spellcheck="false" autocomplete="off"
+               placeholder="8 chars (e.g. CINDER77) or 16 hex chars (e.g. 133457799BBCDFF1)">
+        <button type="button" id="genDesKeyBtn" class="btn-ghost">
+          <i class="bi bi-shuffle" aria-hidden="true"></i> <span class="btn-label">Generate Key</span>
         </button>
-        <input id="pemFile" type="file" accept=".pem,.pub,.txt" hidden>
+        <button type="button" id="copyDesKeyBtn" class="btn-ghost">
+          <i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy</span>
+        </button>
       </div>
-      <textarea id="publicKey" class="form-control mono" rows="4" spellcheck="false"
-                placeholder="-----BEGIN PUBLIC KEY-----&#10;MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...&#10;-----END PUBLIC KEY-----"></textarea>
+      <p class="small-meta mt-2 mb-0">
+        Enter an exact 8-character ASCII key (64 bits) or a 16-character hex key. Share this key separately with the recipient.
+      </p>
     </div>
 
     <!-- D. Optional password -->
     <div class="field">
       <label for="linkPassword" class="field-label">Link password <span class="optional">(optional)</span></label>
       <input id="linkPassword" type="password" class="form-control" autocomplete="new-password"
-             placeholder="Leave blank to unlock with the key only">
+             placeholder="Leave blank to unlock with the cipher key alone">
     </div>
 
     <!-- E. Main action -->
@@ -164,18 +174,10 @@
     </div>
 
     <dl class="stat-row">
+      <div><dt>Algorithm</dt><dd id="statAlgo" class="mono">-</dd></div>
       <div><dt>Encryption time</dt><dd id="statTime" class="mono">-</dd></div>
       <div><dt>Ciphertext size</dt><dd id="statSize" class="mono">-</dd></div>
     </dl>
-
-    <div id="vernamKeyBlock" class="mt-3" hidden>
-      <label for="vernamKey" class="field-label">Vernam key (shown once)</label>
-      <div class="input-row">
-        <input id="vernamKey" type="text" class="form-control mono" readonly>
-        <button type="button" id="copyVernamBtn" class="btn-ghost"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="btn-label">Copy Vernam Key</span></button>
-      </div>
-      <p class="small-meta mt-2 mb-0">Send this key separately. Anyone with the link and this key can read the message once.</p>
-    </div>
 
     <p id="mockResultNote" class="note note-warn mt-3 mb-0" hidden>
       <i class="bi bi-info-circle" aria-hidden="true"></i>
@@ -187,16 +189,16 @@
 {% endblock %}
 
 {% block after_main %}
-<!-- G. AES vs DES benchmark -->
+<!-- G. Playfair vs. DES benchmark -->
 <section class="bench" aria-labelledby="benchTitle">
   <div class="container">
     <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
       <div>
         <p class="eyebrow eyebrow-light"><span class="sq" aria-hidden="true"></span>Live crypto benchmark</p>
-        <h2 id="benchTitle" class="bench-title">AES-256 vs. Legacy DES speed</h2>
-        <p class="bench-sub mb-0">Uses the payload and public key entered above.</p>
+        <h2 id="benchTitle" class="bench-title">Playfair vs. DES encryption speed</h2>
+        <p class="bench-sub mb-0">Encrypts your text message above with both engines without saving anything to disk.</p>
       </div>
-      <button type="button" id="benchBtn" class="btn-blue"><span class="btn-label">Compare AES vs DES Speed</span></button>
+      <button type="button" id="benchBtn" class="btn-blue"><span class="btn-label">Compare Playfair vs. DES</span></button>
     </div>
 
     <div id="benchError" class="note note-error mb-3" role="alert" hidden>
@@ -205,12 +207,12 @@
 
     <div class="table-wrap">
       <table class="table-cinder" aria-describedby="benchCaption">
-        <caption id="benchCaption" class="visually-hidden">AES versus DES encryption benchmark results</caption>
+        <caption id="benchCaption" class="visually-hidden">Playfair vs DES encryption benchmark results</caption>
         <thead>
           <tr><th scope="col">Algorithm</th><th scope="col">Key size</th><th scope="col">Encryption time (ms)</th><th scope="col">Output size (bytes)</th></tr>
         </thead>
         <tbody id="benchBody">
-          <tr id="benchEmpty"><td colspan="4" class="empty-cell">No results yet. Run the comparison to fill this table.</td></tr>
+          <tr id="benchEmpty"><td colspan="4" class="empty-cell">No results yet. Enter a text message above and click Compare Playfair vs. DES.</td></tr>
         </tbody>
       </table>
     </div>

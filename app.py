@@ -1,6 +1,6 @@
 # Owner: Person 2 (Backend)
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import io
 import os
 import uuid
@@ -20,16 +20,6 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB
 
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 database.init_db()
-
-
-# ---------------------------------------------------------------------------
-# Crypto Engine (Person 1) - real implementations, stubs removed after merge
-# ---------------------------------------------------------------------------
-_generate_rsa_keys = crypto_engine.generate_rsa_keys
-_hybrid_encrypt = crypto_engine.hybrid_encrypt
-_hybrid_decrypt = crypto_engine.hybrid_decrypt
-_vernam_encrypt = crypto_engine.vernam_encrypt
-_vernam_decrypt = crypto_engine.vernam_decrypt
 
 
 # ---------------------------------------------------------------------------
@@ -53,6 +43,8 @@ def _extract_payload_from_request():
 
     filename = secure_filename(uploaded_file.filename) or "download.bin"
     payload_bytes = uploaded_file.read()
+    if not payload_bytes:
+        raise ValueError("Uploaded file cannot be empty")
     return content_type, payload_bytes, None, filename
 
 
@@ -88,16 +80,16 @@ def receive_drop(drop_id: str):
 # REST API Endpoints
 # ---------------------------------------------------------------------------
 @app.post("/api/keys/generate")
-def generate_keys():
-    key_pair = _generate_rsa_keys()
-    return key_pair, 200
+def generate_key():
+    """Generate a random 64-bit (16-hex-char) DES key."""
+    return {"des_key": crypto_engine.generate_des_key()}, 200
 
 
 @app.post("/api/drop")
 def create_drop():
     algo = (request.form.get("algo") or "").strip().upper()
-    if algo not in ("AES", "DES", "VERNAM"):
-        return {"error": "Invalid 'algo'; must be 'AES', 'DES', or 'VERNAM'"}, 400
+    if algo not in ("PLAYFAIR", "DES"):
+        return {"error": "Invalid 'algo'; must be 'PLAYFAIR' or 'DES'"}, 400
 
     has_parts = "expire_days" in request.form or "expire_hours" in request.form
     try:
@@ -130,39 +122,39 @@ def create_drop():
     except ValueError as exc:
         return {"error": str(exc)}, 400
 
-    vernam_key = None
-    encrypted_key = None
-    iv = None
+    iv_hex = None
+    key_check = None
 
-    try:
-        if algo in ("AES", "DES"):
-            public_key = (request.form.get("public_key") or "").strip()
-            if not public_key:
-                return {"error": "'public_key' is required for AES and DES"}, 400
-            enc_result = _hybrid_encrypt(payload_bytes, public_key, algo=algo)
-            encrypted_bytes = enc_result["ciphertext"]
-            encrypted_key = enc_result["encrypted_key"]
-            iv = enc_result["iv"]
-            time_ms = enc_result["time_ms"]
-            size_bytes = enc_result.get("size_bytes", len(encrypted_bytes))
-        else:
-            if content_type == "text":
-                plain_text = text_value
-            else:
-                try:
-                    plain_text = payload_bytes.decode("utf-8")
-                except UnicodeDecodeError:
-                    return {"error": "VERNAM cipher requires UTF-8 text content"}, 400
-            enc_result = _vernam_encrypt(plain_text)
-            raw_cipher = enc_result["ciphertext"]
-            encrypted_bytes = (
-                raw_cipher.encode("utf-8") if isinstance(raw_cipher, str) else raw_cipher
-            )
-            vernam_key = enc_result["key"]
-            time_ms = enc_result["time_ms"]
-            size_bytes = enc_result.get("size_bytes", len(encrypted_bytes))
-    except ValueError as exc:
-        return {"error": str(exc)}, 400
+    if algo == "PLAYFAIR":
+        if content_type != "text":
+            return {
+                "error": "Playfair encrypts letters only. Switch to DES to encrypt files."
+            }, 400
+        keyword = (request.form.get("keyword")
+                   or request.form.get("key") or "").strip()
+        if not keyword:
+            return {"error": "'keyword' is required for Playfair"}, 400
+        try:
+            enc_result = crypto_engine.playfair_encrypt(text_value, keyword)
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
+        encrypted_bytes = enc_result["ciphertext"].encode("utf-8")
+    else:  # DES
+        des_key = request.form.get("des_key") or request.form.get("key") or ""
+        if not des_key or not des_key.strip():
+            return {
+                "error": "'des_key' is required for DES (8 characters or 16 hex characters)"
+            }, 400
+        try:
+            enc_result = crypto_engine.des_encrypt(payload_bytes, des_key)
+        except ValueError as exc:
+            return {"error": str(exc)}, 400
+        encrypted_bytes = enc_result["ciphertext"]
+        iv_hex = enc_result["iv"]
+        key_check = enc_result["key_check"]
+
+    time_ms = enc_result["time_ms"]
+    size_bytes = enc_result.get("size_bytes", len(encrypted_bytes))
 
     drop_id = str(uuid.uuid4())
     os.makedirs(UPLOADS_DIR, exist_ok=True)
@@ -173,9 +165,11 @@ def create_drop():
     password = request.form.get("password")
     password_hash = auth_hash.hash_password(password) if password else None
 
-    now_utc = datetime.utcnow()
-    created_at = now_utc.isoformat() + "Z"
-    expires_at = (now_utc + timedelta(minutes=expire_minutes)).isoformat() + "Z"
+    now_utc = datetime.now(timezone.utc)
+    created_at = now_utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    expires_at = (now_utc + timedelta(minutes=expire_minutes)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ"
+    )
 
     database.save_drop(
         {
@@ -184,8 +178,8 @@ def create_drop():
             "content_type": content_type,
             "filename": filename,
             "file_path": file_path,
-            "encrypted_key": encrypted_key,
-            "iv": iv,
+            "encrypted_key": key_check,
+            "iv": iv_hex,
             "password_hash": password_hash,
             "expires_at": expires_at,
             "created_at": created_at,
@@ -196,15 +190,13 @@ def create_drop():
 
     response = {
         "drop_id": drop_id,
+        "algo": algo,
         "link": f"{request.host_url.rstrip('/')}/drop/{drop_id}",
         "time_ms": time_ms,
         "size_bytes": size_bytes,
         "max_reads": max_reads,
         "expires_at": expires_at,
     }
-    if algo == "VERNAM":
-        response["vernam_key"] = vernam_key
-
     return response, 200
 
 
@@ -251,32 +243,37 @@ def unlock_drop(drop_id: str):
     with open(file_path, "rb") as enc_file:
         ciphertext_bytes = enc_file.read()
 
-    algo = drop["algo"]
     content_type = drop["content_type"]
+    algo = (drop["algo"] or "").upper()
 
     try:
-        if algo in ("AES", "DES"):
-            private_key = body.get("private_key")
-            if not private_key or not isinstance(private_key, str):
-                raise ValueError("Missing private key")
-            decrypted_bytes = _hybrid_decrypt(
-                ciphertext_bytes,
-                drop["encrypted_key"],
-                drop["iv"],
-                private_key,
-                algo=algo,
-            )
-            if content_type == "text":
-                decrypted_text = decrypted_bytes.decode("utf-8")
-        else:
-            vernam_key = body.get("vernam_key")
-            if not vernam_key or not isinstance(vernam_key, str):
-                raise ValueError("Missing Vernam key")
+        if algo == "PLAYFAIR":
+            keyword = body.get("keyword") or body.get("key")
+            if not keyword or not isinstance(keyword, str):
+                raise ValueError("Missing Playfair keyword")
             ciphertext_str = ciphertext_bytes.decode("utf-8")
-            decrypted_text = _vernam_decrypt(ciphertext_str, vernam_key)
-            if content_type == "file":
-                decrypted_bytes = decrypted_text.encode("utf-8")
-    except (ValueError, TypeError):
+            decrypted_text = crypto_engine.playfair_decrypt(
+                ciphertext_str, keyword)
+            decrypted_bytes = decrypted_text.encode("utf-8")
+        elif algo == "DES":
+            des_key = body.get("des_key") or body.get("key")
+            if not des_key or not isinstance(des_key, str):
+                raise ValueError("Missing DES key")
+            if not drop.get("iv"):
+                raise ValueError("Missing DES IV")
+            decrypted_bytes = crypto_engine.des_decrypt(
+                ciphertext_bytes,
+                des_key,
+                drop["iv"],
+                key_check=drop.get("encrypted_key"),
+            )
+            decrypted_text = (
+                decrypted_bytes.decode(
+                    "utf-8") if content_type == "text" else None
+            )
+        else:
+            return {"error": f"Unsupported drop algorithm: {algo}"}, 400
+    except (ValueError, TypeError, UnicodeDecodeError):
         return {"error": "Invalid password or decryption key"}, 401
 
     # Step 3: Decrement remaining reads; burn (delete file + SQLite row) when 0 remain
@@ -306,28 +303,39 @@ def unlock_drop(drop_id: str):
 @app.post("/api/benchmark")
 def benchmark():
     try:
-        _content_type, payload_bytes, _text_value, _filename = _extract_payload_from_request()
+        content_type, payload_bytes, text_value, _filename = (
+            _extract_payload_from_request()
+        )
     except ValueError as exc:
         return {"error": str(exc)}, 400
 
-    public_key = (request.form.get("public_key") or "").strip()
-    if not public_key:
-        public_key = _generate_rsa_keys()["public_key"]
+    if content_type != "text" or text_value is None:
+        return {
+            "error": "Playfair vs. DES benchmark requires text input (Playfair operates on letters)."
+        }, 400
+
+    keyword = (request.form.get("keyword") or "").strip() or "MONARCHY"
+    des_key_raw = (request.form.get("des_key") or "").strip()
+    des_key = des_key_raw if des_key_raw else crypto_engine.generate_des_key()
 
     try:
-        aes_result = _hybrid_encrypt(payload_bytes, public_key, algo="AES")
-        des_result = _hybrid_encrypt(payload_bytes, public_key, algo="DES")
+        pf_result = crypto_engine.playfair_encrypt(text_value, keyword)
+        des_result = crypto_engine.des_encrypt(payload_bytes, des_key)
     except ValueError as exc:
         return {"error": str(exc)}, 400
 
     return {
-        "aes": {
-            "time_ms": aes_result["time_ms"],
-            "size_bytes": aes_result.get("size_bytes", len(aes_result["ciphertext"])),
+        "playfair": {
+            "algo": "Playfair",
+            "key_size": "5x5 Matrix",
+            "time_ms": pf_result["time_ms"],
+            "size_bytes": pf_result["size_bytes"],
         },
         "des": {
+            "algo": "DES-CBC",
+            "key_size": "64-bit (56-bit eff.)",
             "time_ms": des_result["time_ms"],
-            "size_bytes": des_result.get("size_bytes", len(des_result["ciphertext"])),
+            "size_bytes": des_result["size_bytes"],
         },
     }, 200
 
@@ -336,9 +344,10 @@ def benchmark():
 def visualize_algorithm():
     body = request.get_json(silent=True) or {}
     message = body.get("message")
-    algo = body.get("algo", "DES")
+    algo = body.get("algo", "PLAYFAIR")
+    key = body.get("key")
     try:
-        result = crypto_visualizer.build_visualization(message, algo)
+        result = crypto_visualizer.build_visualization(message, algo, key=key)
     except ValueError as exc:
         return {"error": str(exc)}, 400
     return result, 200
@@ -346,4 +355,3 @@ def visualize_algorithm():
 
 if __name__ == "__main__":
     app.run()
-

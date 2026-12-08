@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Cinder{% endblock %} | Cinder</title>
-  <meta name="description" content="Cinder: send encrypted secrets and files that are deleted after the first read.">
+  <meta name="description" content="Cinder: send Playfair and DES encrypted secrets and files that burn after reading.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -41,7 +41,7 @@
             </li>
             <li class="nav-item">
               <a class="nav-link-x {% if request.path == '/keys' %}is-active{% endif %}" href="/keys"
-                 {% if request.path == '/keys' %}aria-current="page"{% endif %}>RSA Key Generator</a>
+                 {% if request.path == '/keys' %}aria-current="page"{% endif %}>Key &amp; Square Lab</a>
             </li>
             <li class="nav-item">
               <a class="nav-link-x {% if request.path == '/visualizer' %}is-active{% endif %}" href="/visualizer"
@@ -75,12 +75,12 @@
         </svg>
         <div>
           <div class="fw-bold">CINDER</div>
-          <div class="footer-note">Encrypted drops that are deleted after the first read.</div>
+          <div class="footer-note">Playfair &amp; DES encrypted drops built.</div>
         </div>
       </div>
       <nav class="d-flex gap-4" aria-label="Footer navigation">
         <a href="/" class="{% if request.path == '/' %}is-active{% endif %}">Send Secret</a>
-        <a href="/keys" class="{% if request.path == '/keys' %}is-active{% endif %}">RSA Key Generator</a>
+        <a href="/keys" class="{% if request.path == '/keys' %}is-active{% endif %}">Key &amp; Square Lab</a>
         <a href="/visualizer" class="{% if request.path == '/visualizer' %}is-active{% endif %}">Algorithm Visualizer</a>
       </nav>
     </div>

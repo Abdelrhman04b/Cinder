@@ -1,210 +1,198 @@
 # Owner: Person 1 (Crypto)
+# Unit tests for Playfair and DES implementations (no crypto libraries).
 
+import ast
 import os
-import tempfile
 import unittest
 
 import crypto_engine
+import crypto_visualizer
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
-class CryptoEngineTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.keys = crypto_engine.generate_rsa_keys()
-        cls.wrong_keys = crypto_engine.generate_rsa_keys()
+class NoCryptoLibraryTests(unittest.TestCase):
+    """Ensure no external encryption/decryption libraries are imported."""
 
-    def test_rsa_key_generation_contract(self):
-        self.assertIn("public_key", self.keys)
-        self.assertIn("private_key", self.keys)
-        self.assertIsInstance(self.keys["public_key"], str)
-        self.assertIsInstance(self.keys["private_key"], str)
-        self.assertIn("BEGIN PUBLIC KEY", self.keys["public_key"])
-        self.assertIn("PRIVATE KEY", self.keys["private_key"])
+    FORBIDDEN_MODULES = {"Crypto", "Cryptodome", "cryptography", "nacl", "OpenSSL"}
 
-    def test_aes(self):
-        samples = [
-            "Burn-After-Reading secret message in English!",
-            "رسالة سرية باللغة العربية تحترق فور قراءتها 🔐",
-            "Mixed English & العربية text 12345!",
-            "",
-        ]
-        for text in samples:
-            with self.subTest(text=text):
-                plaintext_bytes = text.encode("utf-8")
-                encrypted = crypto_engine.hybrid_encrypt(
-                    plaintext_bytes, self.keys["public_key"], algo="AES"
-                )
+    def _imported_top_modules(self, filename: str) -> set[str]:
+        with open(os.path.join(ROOT, filename), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=filename)
+        mods = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    mods.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                mods.add(node.module.split(".")[0])
+        return mods
 
-                self.assertIsInstance(encrypted["ciphertext"], bytes)
-                self.assertIsInstance(encrypted["encrypted_key"], str)
-                self.assertIsInstance(encrypted["iv"], str)
-                self.assertIsInstance(encrypted["time_ms"], float)
-                self.assertGreaterEqual(encrypted["time_ms"], 0.0)
-                self.assertEqual(encrypted["size_bytes"], len(encrypted["ciphertext"]))
-
-                decrypted_bytes = crypto_engine.hybrid_decrypt(
-                    encrypted["ciphertext"],
-                    encrypted["encrypted_key"],
-                    encrypted["iv"],
-                    self.keys["private_key"],
-                    algo="AES",
-                )
-                self.assertEqual(decrypted_bytes, plaintext_bytes)
-                self.assertEqual(decrypted_bytes.decode("utf-8"), text)
-
-    def test_des(self):
-        samples = [
-            "Confidential DES drop payload.",
-            "اختبار تشفير وفك تشفير النص العربي باستخدام خوارزمية DES",
-            "Bilingual payload: Hello مرحبا!",
-            "",
-        ]
-        for text in samples:
-            with self.subTest(text=text):
-                plaintext_bytes = text.encode("utf-8")
-                encrypted = crypto_engine.hybrid_encrypt(
-                    plaintext_bytes, self.keys["public_key"], algo="DES"
-                )
-
-                self.assertIsInstance(encrypted["ciphertext"], bytes)
-                self.assertIsInstance(encrypted["encrypted_key"], str)
-                self.assertIsInstance(encrypted["iv"], str)
-                self.assertIsInstance(encrypted["time_ms"], float)
-                self.assertGreaterEqual(encrypted["time_ms"], 0.0)
-                self.assertEqual(encrypted["size_bytes"], len(encrypted["ciphertext"]))
-
-                decrypted_bytes = crypto_engine.hybrid_decrypt(
-                    encrypted["ciphertext"],
-                    encrypted["encrypted_key"],
-                    encrypted["iv"],
-                    self.keys["private_key"],
-                    algo="DES",
-                )
-                self.assertEqual(decrypted_bytes, plaintext_bytes)
-                self.assertEqual(decrypted_bytes.decode("utf-8"), text)
-
-    def test_vernam(self):
-        samples = [
-            "One-Time Pad top secret!",
-            "التشفير باستخدام لوحة المرة الواحدة (Vernam) للنصوص العربية",
-            "English + عربي + emojis 🚀🔒",
-            "",
-        ]
-        for text in samples:
-            with self.subTest(text=text):
-                result = crypto_engine.vernam_encrypt(text)
-
-                self.assertIsInstance(result["ciphertext"], str)
-                self.assertIsInstance(result["key"], str)
-                self.assertIsInstance(result["time_ms"], float)
-                self.assertGreaterEqual(result["time_ms"], 0.0)
-                expected_hex_len = len(text.encode("utf-8")) * 2
-                self.assertEqual(len(result["ciphertext"]), expected_hex_len)
-                self.assertEqual(len(result["key"]), expected_hex_len)
-
-                decrypted_text = crypto_engine.vernam_decrypt(
-                    result["ciphertext"], result["key"]
-                )
-                self.assertEqual(decrypted_text, text)
-
-    def test_file_bytes_round_trip(self):
-        # Construct realistic PNG-like binary file content with non-block-aligned size
-        png_header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
-        sample_binary = png_header + os.urandom(32_771)
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            sample_path = os.path.join(tmp_dir, "sample_secret.png")
-            with open(sample_path, "wb") as f:
-                f.write(sample_binary)
-
-            with open(sample_path, "rb") as f:
-                original_bytes = f.read()
-
-        for algo in ("AES", "DES"):
-            with self.subTest(algo=algo):
-                encrypted = crypto_engine.hybrid_encrypt(
-                    original_bytes, self.keys["public_key"], algo=algo
-                )
-                decrypted_bytes = crypto_engine.hybrid_decrypt(
-                    encrypted["ciphertext"],
-                    encrypted["encrypted_key"],
-                    encrypted["iv"],
-                    self.keys["private_key"],
-                    algo=algo,
-                )
-                self.assertEqual(original_bytes, decrypted_bytes)
-
-    def test_wrong_key_error_handling(self):
-        payload = b"Sensitive secret data"
-
-        # Wrong RSA private key passed to hybrid_decrypt (AES & DES)
-        for algo in ("AES", "DES"):
-            with self.subTest(case=f"wrong_private_key_{algo}"):
-                encrypted = crypto_engine.hybrid_encrypt(
-                    payload, self.keys["public_key"], algo=algo
-                )
-                with self.assertRaises(ValueError):
-                    crypto_engine.hybrid_decrypt(
-                        encrypted["ciphertext"],
-                        encrypted["encrypted_key"],
-                        encrypted["iv"],
-                        self.wrong_keys["private_key"],
-                        algo=algo,
-                    )
-
-        # Corrupted ciphertext / bad padding passed to hybrid_decrypt
-        encrypted_aes = crypto_engine.hybrid_encrypt(
-            payload, self.keys["public_key"], algo="AES"
-        )
-        # Flipping the last byte of block 0 in CBC deterministically corrupts the final padding byte of block 1
-        tampered_ciphertext = bytearray(encrypted_aes["ciphertext"])
-        tampered_ciphertext[15] ^= 0xFF
-        with self.assertRaises(ValueError):
-            crypto_engine.hybrid_decrypt(
-                bytes(tampered_ciphertext),
-                encrypted_aes["encrypted_key"],
-                encrypted_aes["iv"],
-                self.keys["private_key"],
-                algo="AES",
-            )
-        with self.assertRaises(ValueError):
-            crypto_engine.hybrid_decrypt(
-                b"corrupted-non-aligned",
-                encrypted_aes["encrypted_key"],
-                encrypted_aes["iv"],
-                self.keys["private_key"],
-                algo="AES",
+    def test_no_crypto_libraries_imported(self):
+        for fname in ("crypto_engine.py", "crypto_visualizer.py", "app.py"):
+            imported = self._imported_top_modules(fname)
+            self.assertTrue(
+                imported.isdisjoint(self.FORBIDDEN_MODULES),
+                f"{fname} imports forbidden crypto library: {imported & self.FORBIDDEN_MODULES}",
             )
 
-        # Mismatched key length passed to vernam_decrypt
-        vernam_res = crypto_engine.vernam_encrypt("Top Secret OTP")
+
+class PlayfairTests(unittest.TestCase):
+    def test_known_vector_balloon(self):
+        encrypted = crypto_engine.playfair_encrypt("balloon", "MONARCHY")
+        self.assertEqual(encrypted["ciphertext"], "IBSUPMNA")
+        self.assertEqual(
+            crypto_engine.playfair_decrypt("IBSUPMNA", "MONARCHY"), "BALXLOON"
+        )
+        self.assertIsInstance(encrypted["time_ms"], float)
+        self.assertGreaterEqual(encrypted["time_ms"], 0.0)
+        self.assertEqual(
+            encrypted["size_bytes"], len(encrypted["ciphertext"].encode("utf-8"))
+        )
+
+    def test_wikipedia_vector(self):
+        plaintext = "Hide the gold in the tree stump"
+        encrypted = crypto_engine.playfair_encrypt(plaintext, "playfair example")
+        self.assertEqual(encrypted["ciphertext"], "BMODZBXDNABEKUDMUIXMMOUVIF")
+        decrypted = crypto_engine.playfair_decrypt(
+            encrypted["ciphertext"], "Playfair Example"
+        )
+        self.assertEqual(decrypted, crypto_engine.prepare_plaintext(plaintext))
+
+    def test_keyword_rules(self):
+        square = crypto_engine.build_square("jJ mon mon")
+        flat = "".join("".join(row) for row in square)
+        self.assertEqual(len(flat), 25)
+        self.assertNotIn("J", flat)
+        self.assertEqual(flat[:4], "IMON")
+        self.assertEqual(len(set(flat)), 25)
+
+    def test_double_x_uses_z_filler(self):
+        self.assertEqual(crypto_engine.prepare_plaintext("XX"), "XZXZ")
+        enc = crypto_engine.playfair_encrypt("XX", "MONARCHY")
+        dec = crypto_engine.playfair_decrypt(enc["ciphertext"], "MONARCHY")
+        self.assertEqual(dec, "XZXZ")
+
+    def test_round_trip_inserts_fillers(self):
+        samples = ["Hello", "ATTACK AT DAWN", "Jazz"]
+        for text in samples:
+            with self.subTest(text=text):
+                encrypted = crypto_engine.playfair_encrypt(text, "CIPHER")
+                decrypted = crypto_engine.playfair_decrypt(
+                    encrypted["ciphertext"], "cipher"
+                )
+                self.assertEqual(decrypted, crypto_engine.prepare_plaintext(text))
+
+    def test_wrong_keyword_changes_output(self):
+        encrypted = crypto_engine.playfair_encrypt("SECRET", "MONARCHY")
+        wrong = crypto_engine.playfair_decrypt(encrypted["ciphertext"], "OTHER")
+        self.assertNotEqual(wrong, crypto_engine.prepare_plaintext("SECRET"))
+
+    def test_rejects_bad_input(self):
         with self.assertRaises(ValueError):
-            crypto_engine.vernam_decrypt(vernam_res["ciphertext"], vernam_res["key"][:-2])
-
-        # Invalid hex passed to vernam_decrypt
+            crypto_engine.playfair_encrypt("12345", "MONARCHY")
         with self.assertRaises(ValueError):
-            crypto_engine.vernam_decrypt("zzzz", "0011")
+            crypto_engine.playfair_encrypt("Hello", "123")
+        with self.assertRaises(ValueError):
+            crypto_engine.playfair_encrypt("Hello", "")
+        with self.assertRaises(ValueError):
+            crypto_engine.playfair_decrypt("ABC", "MONARCHY")
+        with self.assertRaises(ValueError):
+            crypto_engine.playfair_decrypt("", "MONARCHY")
 
-    def test_benchmark_sanity_check(self):
-        one_mb_buffer = os.urandom(1024 * 1024)
 
-        aes_bench = crypto_engine.hybrid_encrypt(
-            one_mb_buffer, self.keys["public_key"], algo="AES"
+class DesTests(unittest.TestCase):
+    def test_nist_fips_46_3_known_vectors(self):
+        vectors = [
+            # Classic Grabbe / FIPS textbook vector
+            ("133457799BBCDFF1", "0123456789ABCDEF", "85E813540F0AB405"),
+            # NBS / NIST SP 800-17 variable plaintext & key vectors
+            ("0000000000000000", "0000000000000000", "8CA64DE9C1B123A7"),
+            ("FFFFFFFFFFFFFFFF", "FFFFFFFFFFFFFFFF", "7359B2163E4EDC58"),
+            ("3000000000000000", "1000000000000001", "958E6E627A05557B"),
+            ("0101010101010101", "95F8A5E5DD31D900", "8000000000000000"),
+            ("0E329232EA6D0D73", "8787878787878787", "0000000000000000"),
+        ]
+        for key_hex, pt_hex, ct_hex in vectors:
+            with self.subTest(key=key_hex, pt=pt_hex):
+                pt = bytes.fromhex(pt_hex)
+                expected_ct = bytes.fromhex(ct_hex)
+                enc_blk = crypto_engine.des_encrypt_block(pt, key_hex)
+                self.assertEqual(enc_blk, expected_ct)
+                dec_blk = crypto_engine.des_decrypt_block(enc_blk, key_hex)
+                self.assertEqual(dec_blk, pt)
+
+    def test_cbc_known_multi_block_vector(self):
+        # NIST FIPS 81 DES-CBC standard test vector:
+        # Key = 0123456789ABCDEF, IV = 1234567890ABCDEF
+        # Plaintext (24 bytes): "Now is the time for all "
+        key_hex = "0123456789ABCDEF"
+        iv_hex = "1234567890ABCDEF"
+        pt = b"Now is the time for all "
+        expected_first_3_blocks = bytes.fromhex(
+            "E5C7CDDE872BF27C43E934008C389C0F683788499A7C05F6"
         )
-        des_bench = crypto_engine.hybrid_encrypt(
-            one_mb_buffer, self.keys["public_key"], algo="DES"
+        res = crypto_engine.des_encrypt(pt, key_hex, iv=iv_hex)
+        # First 24 bytes correspond to the 3 plaintext blocks (followed by 8-byte PKCS#7 pad block)
+        self.assertEqual(res["ciphertext"][:24], expected_first_3_blocks)
+        self.assertEqual(res["size_bytes"], 32)
+        recovered = crypto_engine.des_decrypt(
+            res["ciphertext"], key_hex, res["iv"], res["key_check"]
+        )
+        self.assertEqual(recovered, pt)
+
+    def test_des_unicode_and_binary_round_trip(self):
+        key = crypto_engine.generate_des_key()
+        self.assertEqual(len(key), 16)
+
+        unicode_msg = "Top secret: مرحبا بالعالم 🔥 12345!"
+        enc_txt = crypto_engine.des_encrypt(unicode_msg, key)
+        dec_txt = crypto_engine.des_decrypt(
+            enc_txt["ciphertext"], key, enc_txt["iv"], enc_txt["key_check"]
+        )
+        self.assertEqual(dec_txt.decode("utf-8"), unicode_msg)
+
+        # Test all boundary lengths around 8-byte blocks + binary payload
+        for length in [1, 7, 8, 9, 15, 16, 17, 4096]:
+            blob = os.urandom(length)
+            enc = crypto_engine.des_encrypt(blob, "CINDER77")
+            dec = crypto_engine.des_decrypt(
+                enc["ciphertext"], "CINDER77", enc["iv"], enc["key_check"]
+            )
+            self.assertEqual(dec, blob)
+
+    def test_des_wrong_key_and_bad_inputs_rejected(self):
+        enc = crypto_engine.des_encrypt(b"Sensitive payload", "SECRET01")
+        with self.assertRaises(ValueError):
+            crypto_engine.des_decrypt(
+                enc["ciphertext"], "SECRET02", enc["iv"], enc["key_check"]
+            )
+        with self.assertRaises(ValueError):
+            crypto_engine.des_encrypt(b"hello", "short")
+        with self.assertRaises(ValueError):
+            crypto_engine.des_encrypt(b"", "SECRET01")
+        with self.assertRaises(ValueError):
+            crypto_engine.pkcs7_unpad(b"\x01\x02\x03\x04\x05\x06\x07\x03", 8)
+
+    def test_visualizer_traces_both_algorithms(self):
+        pf_trace = crypto_visualizer.build_visualization(
+            "Hide the gold", "PLAYFAIR", key="MONARCHY"
+        )
+        self.assertEqual(pf_trace["algo"], "PLAYFAIR")
+        self.assertEqual(
+            pf_trace["summary"]["recovered_text"],
+            crypto_engine.prepare_plaintext("Hide the gold"),
         )
 
-        self.assertGreaterEqual(aes_bench["time_ms"], 0.0)
-        self.assertGreaterEqual(des_bench["time_ms"], 0.0)
-        self.assertGreater(aes_bench["size_bytes"], len(one_mb_buffer))
-        self.assertGreater(des_bench["size_bytes"], len(one_mb_buffer))
-
-        print(
-            f"\n[Benchmark 1 MB] "
-            f"AES-256-CBC: {aes_bench['time_ms']:.3f} ms ({aes_bench['size_bytes']} bytes) | "
-            f"DES-CBC: {des_bench['time_ms']:.3f} ms ({des_bench['size_bytes']} bytes)"
+        des_trace = crypto_visualizer.build_visualization(
+            "Hello Cinder!", "DES", key="133457799BBCDFF1"
         )
+        self.assertEqual(des_trace["algo"], "DES")
+        self.assertEqual(des_trace["summary"]["recovered_text"], "Hello Cinder!")
+
+        for removed in ("RSA", "AES", "VERNAM", "HASHING", "SHA256"):
+            with self.assertRaises(ValueError):
+                crypto_visualizer.build_visualization("Hello", removed)
 
 
 if __name__ == "__main__":

@@ -181,7 +181,6 @@ textarea.form-control { resize: vertical; }
 .note-warn { background: var(--warn-bg); }
 .note-error { background: var(--err-bg); color: var(--err-ink); }
 .note-ok { background: var(--ok-bg); color: var(--ok-ink); }
-#vernamWarning { margin-bottom: 1.5rem; }
 [hidden] { display: none !important; }
 
 /* ---------- Result card ---------- */
@@ -245,10 +244,13 @@ textarea.form-control { resize: vertical; }
 /* ---------- Algorithm Visualizer ---------- */
 .viz-algo-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border: var(--border);
   box-shadow: var(--shadow-sm);
   background: var(--white);
+}
+.viz-algo-picker-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .viz-algo-btn {
   border: 0;
@@ -365,7 +367,7 @@ textarea.form-control { resize: vertical; }
 .viz-chip.hi { background: var(--sun); }
 .viz-chip small { font-size: .66rem; color: var(--muted); }
 
-/* Interactive round inspector (DES Feistel & SHA-256 Compression) */
+/* Interactive round / digraph inspector (Playfair & DES) */
 .viz-inspector {
   border: var(--border); background: var(--white); padding: 1rem;
 }
@@ -394,26 +396,6 @@ textarea.form-control { resize: vertical; }
 .viz-table th { background: var(--canvas); position: sticky; top: 0; font-weight: 700; border-bottom: var(--border); }
 .viz-table td + td, .viz-table th + th { border-left: 1px solid #e4e4e7; }
 
-/* SHA-256 padding bar & avalanche diff */
-.viz-pad-bar {
-  display: flex; border: var(--border); overflow: hidden; font-family: var(--font-mono); font-size: .75rem; font-weight: 700;
-}
-.viz-pad-seg { padding: .5rem .4rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.viz-pad-seg + .viz-pad-seg { border-left: var(--border); }
-.viz-pad-seg.msg { background: var(--sun); }
-.viz-pad-seg.one { background: var(--ink); color: var(--sun); }
-.viz-pad-seg.zeros { background: var(--canvas); color: var(--muted); }
-.viz-pad-seg.len { background: var(--blue); color: var(--white); }
-
-.viz-diff-hex { font-family: var(--font-mono); font-size: .88rem; word-break: break-all; line-height: 1.7; }
-.viz-diff-hex .diff-ch { background: var(--sun); padding: 0 1px; font-weight: 700; border-bottom: 2px solid var(--ink); }
-
-.viz-bcrypt-parts { display: flex; flex-wrap: wrap; gap: .35rem; font-family: var(--font-mono); font-size: .85rem; }
-.viz-bcrypt-part { border: var(--border); padding: .35rem .6rem; background: var(--white); overflow-wrap: anywhere; }
-.viz-bcrypt-part.alg { background: var(--ink); color: var(--sun); }
-.viz-bcrypt-part.cost { background: var(--sun); }
-.viz-bcrypt-part.salt { background: var(--warn-bg); }
-.viz-bcrypt-part.hash { background: var(--ok-bg); color: var(--ok-ink); }
 
 /* Split screen: Left (Steps) + Right (Live Graphs) */
 .viz-split {
@@ -485,22 +467,40 @@ textarea.form-control { resize: vertical; }
   display: inline-block; width: 11px; height: 11px; border: 1.5px solid var(--ink);
 }
 
-/* 256-bit avalanche matrix */
-.viz-bit-grid {
-  display: grid;
-  grid-template-columns: repeat(32, minmax(0, 1fr));
-  gap: 2px;
+/* Playfair 5x5 matrix grid in visualizer */
+.pf-grid {
+  display: inline-grid;
+  grid-template-columns: repeat(5, 2.7rem);
+  gap: .35rem;
   border: var(--border);
-  padding: 4px;
-  background: var(--white);
+  background: var(--paper);
+  padding: .65rem;
+  box-shadow: var(--shadow-sm);
 }
-.viz-bit-cell {
-  aspect-ratio: 1;
-  border: 1px solid #d4d4d8;
+.pf-cell {
+  width: 2.7rem;
+  height: 2.7rem;
+  border: var(--border);
   background: var(--white);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1;
 }
-.viz-bit-cell.is-one { background: #27272a; border-color: #27272a; }
-.viz-bit-cell.is-flipped { background: var(--sun); border-color: var(--ink); }
+.pf-cell small {
+  font-size: .58rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.pf-cell.is-kw { background: var(--warn-bg); }
+.pf-cell.is-in { background: #dbeafe; border-color: var(--blue); color: var(--blue-dark); }
+.pf-cell.is-out { background: var(--sun); }
+.pf-cell.is-both { background: linear-gradient(135deg, #dbeafe 50%, var(--sun) 50%); }
 
 /* ---------- Footer ---------- */
 .site-footer { background: var(--ink); color: var(--white); padding: 2rem 0; }
